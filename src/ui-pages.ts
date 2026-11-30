@@ -169,6 +169,13 @@ async function loadSites() {
           ),
         );
       }
+      for (const device of site.devices ?? []) {
+        chips.append(
+          chip(`${device.name} · Allowed`, false, () =>
+            terra.send('terra:site-forget-device', site.origin, device.key),
+          ),
+        );
+      }
       if (site.allowAds) {
         chips.append(
           chip('Ads allowed', false, () =>

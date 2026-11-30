@@ -1979,6 +1979,11 @@ body.settings-open #notice-bar {
   outline: none;
 }
 
+/* Long names (devices, screens) need more room than typing does. */
+.notice-controls select {
+  width: var(--sidebar-full);
+}
+
 .notice-controls input:focus,
 .notice-controls select:focus {
   border-color: var(--accent);

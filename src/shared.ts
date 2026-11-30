@@ -361,6 +361,12 @@ export interface SavedLogin {
 
 export type PermissionDecision = 'allow' | 'block';
 
+/** A device (keyboard, mouse...) a website was allowed to connect to. */
+export interface SiteDevice {
+  key: string;
+  name: string;
+}
+
 /** What one website may do, as shown on the Privacy page. */
 export interface SiteInfo {
   origin: string;
@@ -371,6 +377,8 @@ export interface SiteInfo {
   allowAds: boolean;
   /** Never offer to save passwords here. */
   neverSavePasswords: boolean;
+  /** Devices it may connect to. */
+  devices?: SiteDevice[];
 }
 
 /** Names shown for website permissions. */

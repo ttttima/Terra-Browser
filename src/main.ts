@@ -49,6 +49,7 @@ import {
   revealPassword,
   saveLogin,
 } from './passwords';
+import { forgetPrivateDevices, setUpDevices } from './devices';
 import {
   addExtensionTab,
   extensionMenuItems,
@@ -61,6 +62,7 @@ import { loadSession, saveSession } from './session-store';
 import { loadSpaces, saveSpaces, type Space } from './spaces-store';
 import {
   adsAllowed,
+  forgetDevice,
   getPermission,
   getSites,
   getZoom,
@@ -2746,6 +2748,18 @@ function answerNotice(id: number, response: NoticeResponse) {
   layout();
 }
 
+/** Changes a question that's still waiting (a device was plugged in). */
+function updateNotice(
+  kind: string,
+  tabId: number,
+  changes: Pick<Notice, 'text' | 'choices' | 'actions'>,
+) {
+  const notice = notices.find((n) => n.kind === kind && n.tabId === tabId);
+  if (!notice) return;
+  Object.assign(notice, changes);
+  sendNotice();
+}
+
 /** A tab closed or went to another page: its questions get no answer. */
 function dropNotices(tabId: number, navigation = false) {
   for (const notice of notices.filter(
@@ -2870,6 +2884,8 @@ function setUpSession(ses: Session, isPrivate: boolean) {
           decisionFor(isPrivate, origin, 'display-capture') !== 'block'
         );
       }
+      // Only lets the site ask: each device is checked on its own (devices.ts).
+      if (permission === 'hid') return !!origin;
       const names = permissionNames(
         permission,
         details as { mediaType?: string },
@@ -2925,6 +2941,14 @@ function setUpSession(ses: Session, isPrivate: boolean) {
       });
     })();
   });
+  setUpDevices(ses, isPrivate, {
+    tabOf: (frame) => {
+      const contents = allWebContents.fromFrame(frame);
+      return tabs.find((t) => pageOf(t) === contents)?.id ?? null;
+    },
+    ask,
+    update: updateNotice,
+  });
   attachAdblock(
     ses,
     (pageUrl) => settings.blockAds && !adsAllowed(originOf(pageUrl)),
@@ -2946,6 +2970,7 @@ function clearPrivateSession() {
   void ses.clearCache();
   ses.clearAuthCache().catch(() => {});
   privateDecisions.clear();
+  forgetPrivateDevices();
 }
 
 // ---------------------------------------------------------------- passwords
@@ -3976,6 +4001,9 @@ function setUpIpc() {
   on('terra:site-reset', (origin, permission) => {
     if (!isText(origin, 512)) return;
     resetSite(origin, isText(permission, 64) ? permission : undefined);
+  });
+  on('terra:site-forget-device', (origin, key) => {
+    if (isText(origin, 512) && isText(key, 512)) forgetDevice(origin, key);
   });
   on('terra:site-set', (origin, key, value) => {
     if (!isText(origin, 512)) return;

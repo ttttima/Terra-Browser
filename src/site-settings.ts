@@ -2,13 +2,14 @@
 // exceptions for the ad blocker and password saving. Saved locally as
 // sites.json, keyed by origin ("https://example.com").
 import { isText, readJson, saveSoon } from './library';
-import type { PermissionDecision, SiteInfo } from './shared';
+import type { PermissionDecision, SiteDevice, SiteInfo } from './shared';
 
 interface Site {
   permissions: Record<string, PermissionDecision>;
   zoom: number;
   allowAds: boolean;
   neverSavePasswords: boolean;
+  devices: SiteDevice[];
 }
 
 let sites: Record<string, Site> = {};
@@ -19,6 +20,7 @@ const emptySite = (): Site => ({
   zoom: 0,
   allowAds: false,
   neverSavePasswords: false,
+  devices: [],
 });
 
 /** Drop sites that no longer have anything special about them. */
@@ -29,7 +31,8 @@ function changed(origin: string) {
     Object.keys(site.permissions).length === 0 &&
     site.zoom === 0 &&
     !site.allowAds &&
-    !site.neverSavePasswords
+    !site.neverSavePasswords &&
+    site.devices.length === 0
   ) {
     delete sites[origin];
   }
@@ -59,6 +62,9 @@ export function initSites(notify: () => void) {
         typeof raw.zoom === 'number' ? Math.max(-5, Math.min(5, raw.zoom)) : 0,
       allowAds: raw.allowAds === true,
       neverSavePasswords: raw.neverSavePasswords === true,
+      devices: (Array.isArray(raw.devices) ? raw.devices : [])
+        .filter((d) => isText(d?.key, 512) && isText(d?.name, 256))
+        .map(({ key, name }) => ({ key, name })),
     };
   }
 }
@@ -110,6 +116,21 @@ export const passwordsNeverSaved = (origin: string) =>
 export function setNeverSavePasswords(origin: string, never: boolean) {
   if (!origin) return;
   site(origin).neverSavePasswords = never;
+  changed(origin);
+}
+
+export const deviceAllowed = (origin: string, key: string) =>
+  sites[origin]?.devices.some((d) => d.key === key) === true;
+
+export function allowDevice(origin: string, device: SiteDevice) {
+  if (!origin || deviceAllowed(origin, device.key)) return;
+  site(origin).devices.push(device);
+  changed(origin);
+}
+
+export function forgetDevice(origin: string, key: string) {
+  if (!deviceAllowed(origin, key)) return;
+  sites[origin].devices = sites[origin].devices.filter((d) => d.key !== key);
   changed(origin);
 }
 
