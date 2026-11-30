@@ -385,6 +385,11 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
         : GLASS_COLORS.includes(value.glassColors as GlassColors)
           ? (value.glassColors as GlassColors)
           : DEFAULT_SETTINGS.glassColors,
+    glassTransparency:
+      typeof value.glassTransparency === 'number' &&
+      Number.isFinite(value.glassTransparency)
+        ? Math.round(Math.min(100, Math.max(0, value.glassTransparency)))
+        : null,
     backgroundTint:
       value.backgroundTint === 'accent' ||
       (typeof value.backgroundTint === 'string' &&

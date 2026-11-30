@@ -1009,7 +1009,14 @@ const liquidGlass = $<HTMLInputElement>('#setting-liquid-glass');
 const glassColorsRow = $<HTMLDivElement>('#glass-colors-row');
 const glassColorsNote = $<HTMLElement>('#glass-colors-note');
 const glassColorsSelect = $<HTMLSelectElement>('#setting-glass-colors');
+const glassTransparencyRow = $<HTMLLabelElement>('#glass-transparency-row');
+const glassTransparency = $<HTMLInputElement>('#setting-glass-transparency');
+const glassTransparencyValue = $<HTMLOutputElement>(
+  '#glass-transparency-value',
+);
 let glassWanted = false;
+/** Percent see-through, or null for the color mode's own amount. */
+let glassAmount: number | null = null;
 let glassSource: GlassColors = 'accent';
 /** The open website's main colors (from main), or null when none shows. */
 let pageColors: string[] | null = null;
@@ -1059,6 +1066,18 @@ function applyGlass() {
   const style = document.body.style;
   const set = (name: string, value: string | null | undefined) =>
     value ? style.setProperty(name, value) : style.removeProperty(name);
+  // --glass-behind is how solid the layer over the blur is.
+  set('--glass-behind', glassAmount === null ? null : `${100 - glassAmount}%`);
+  const shown = Math.round(
+    100 -
+      parseFloat(
+        getComputedStyle(document.body).getPropertyValue('--glass-behind'),
+      ),
+  );
+  glassTransparencyRow.hidden = !behind;
+  glassTransparency.value = String(shown);
+  glassTransparency.style.setProperty('--value', `${shown}%`);
+  glassTransparencyValue.textContent = `${shown}%`;
   set('--glass-color', main);
   set('--glass-color-2', extra[0]);
   set('--glass-color-3', extra[1]);
@@ -1069,6 +1088,15 @@ glassColorsSelect.addEventListener('change', () => {
   applyGlass();
   window.browser.updateSettings({ glassColors: glassSource });
 });
+
+// Live while dragging; saved once it's let go.
+glassTransparency.addEventListener('input', () => {
+  glassAmount = glassTransparency.valueAsNumber;
+  applyGlass();
+});
+glassTransparency.addEventListener('change', () =>
+  window.browser.updateSettings({ glassTransparency: glassAmount }),
+);
 
 window.terra.on<string[] | null>('terra:page-colors', (colors) => {
   pageColors = colors?.length ? colors : null;
@@ -1871,6 +1899,7 @@ window.browser.onSettingsChanged((settings) => {
   colors.backgroundTint = settings.backgroundTint;
   glassWanted = settings.liquidGlass;
   glassSource = settings.glassColors;
+  glassAmount = settings.glassTransparency;
   // Also applies the background tint.
   applyAccent(settings.accentColor);
   for (const input of themeInputs) {

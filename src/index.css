@@ -865,7 +865,7 @@ body.sidebar-collapsed #settings .label {
 }
 
 /* A hidden row (e.g. Default browser on macOS) adds no line. */
-.setting-row:not([hidden]) + .setting-row {
+.setting-row:not([hidden]) ~ .setting-row {
   border-top: 1px solid var(--divider);
 }
 
@@ -1263,6 +1263,54 @@ button.danger:hover:not(:disabled) {
   box-shadow: var(--shadow);
 }
 
+/* A slider with its value next to it; --value is how far it's filled. */
+.slider-field {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: var(--sidebar-full);
+  gap: var(--space-3);
+}
+
+.slider-field output {
+  width: var(--control);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* As tall as any control, so it's easy to grab; only the track is thin. */
+.slider {
+  flex: 1;
+  min-width: 0;
+  height: var(--control);
+  margin: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: var(--space-1);
+  border-radius: var(--radius-full);
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--value),
+    var(--chip) var(--value)
+  );
+}
+
+.slider::-webkit-slider-thumb {
+  width: var(--icon);
+  height: var(--icon);
+  margin-top: calc((var(--space-1) - var(--icon)) / 2);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  appearance: none;
+}
+
 /* Saturation left to right, brightness top to bottom, for the hue. */
 .color-area {
   position: relative;
@@ -1435,7 +1483,7 @@ body.smooth-dividers .settings-content {
 
 /* Lines between rows: fade out at both ends instead of stopping sharply. */
 body.smooth-dividers .card-title,
-body.smooth-dividers .setting-row:not([hidden]) + .setting-row {
+body.smooth-dividers .setting-row:not([hidden]) ~ .setting-row {
   border-image: linear-gradient(
       to right,
       transparent,

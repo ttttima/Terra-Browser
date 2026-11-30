@@ -530,6 +530,11 @@ export interface Settings {
    * main colors of the open website.
    */
   glassColors: GlassColors;
+  /**
+   * "Behind the window" glass: how see-through the background is, 0 to 100
+   * percent, or null for the color mode's own amount.
+   */
+  glassTransparency: number | null;
   /** Zoom and fade the window when it opens and closes. */
   windowAnimations: boolean;
   /** See BINDINGS_VERSION. */
@@ -588,6 +593,7 @@ export const DEFAULT_SETTINGS: Settings = {
   backgroundTint: '',
   liquidGlass: false,
   glassColors: 'accent',
+  glassTransparency: null,
   windowAnimations: true,
   bindingsVersion: BINDINGS_VERSION,
   startup: 'restore',

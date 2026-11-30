@@ -248,7 +248,8 @@ function readState(): State {
     width: innerWidth,
     height: innerHeight,
     base: rgba(value('--panel')),
-    baseAlpha: behind ? parseFloat(value('--glass-behind')) / 100 || 0.3 : 1,
+    // 0% is a real choice (fully see-through).
+    baseAlpha: behind ? parseFloat(value('--glass-behind')) / 100 : 1,
     glass,
     behind,
     pools: glass
