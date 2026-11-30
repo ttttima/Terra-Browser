@@ -110,6 +110,7 @@ import {
   AUTO_REFRESH_MS,
   HOLD_TO_REFRESH_MS,
   GLASS_COLORS,
+  GLASS_FROSTED_MAX,
   SLEEP_CHOICES,
   SPACE_COLORS,
   SPLIT_GAP,
@@ -427,11 +428,25 @@ function glassBehind() {
   );
 }
 
-/** The window's own background: acrylic for "behind" glass, else solid. */
+/** See-through with Windows' blur off (the clear part of the slider). */
+function glassClear() {
+  return glassBehind() && (settings.glassTransparency ?? 0) > GLASS_FROSTED_MAX;
+}
+
+/** Everything the window's own background depends on. */
+const windowBackgroundKey = () =>
+  `${themeBackground(settings)} ${glassBehind()} ${glassClear()}`;
+
+/**
+ * The window's own background: acrylic for "behind" glass, nothing at all
+ * when it's clear, else solid.
+ */
 function applyWindowMaterial(win: BrowserWindow) {
   if (win.isDestroyed()) return;
   const behind = glassBehind();
+  // Clear: acrylic makes the window see-through, then goes away itself.
   win.setBackgroundMaterial(behind ? 'acrylic' : 'none');
+  if (glassClear()) win.setBackgroundMaterial('none');
   win.setBackgroundColor(behind ? '#00000000' : themeBackground(settings));
 }
 
@@ -3427,6 +3442,7 @@ function createWindow(urls: string[] = []) {
     },
   });
   window = win;
+  if (glassClear()) applyWindowMaterial(win);
 
   if (animationsOn()) prepareOverlay();
   // Shown when the UI says it has painted the user's colors, tabs and
@@ -3671,12 +3687,12 @@ function setUpIpc() {
     }
     const before = settings.sidebarCollapsed;
     const beforeRounded = settings.roundedCorners;
-    const beforeBackground = `${themeBackground(settings)} ${glassBehind()}`;
+    const beforeBackground = windowBackgroundKey();
     const beforeDark = settings.forceDark;
     settings = sanitizeSettings({ ...settings, ...changes });
     saveSettings();
     sendSettings();
-    if (`${themeBackground(settings)} ${glassBehind()}` !== beforeBackground) {
+    if (windowBackgroundKey() !== beforeBackground) {
       applyTheme();
     }
     // Switched to "Open website" glass colors: pick them up right away.

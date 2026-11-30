@@ -129,7 +129,10 @@ exactly 8px above and below them.
   instead shows the desktop and apps behind Terra: Windows' acrylic
   material (`applyWindowMaterial` in `main.ts`, live and free, blur fixed by
   Windows) under a light translucent layer (`--glass-behind`, set by the
-  Transparency slider); it's the only see-through mode. Controls, cards and the web page never change.
+  Transparency slider); above `GLASS_FROSTED_MAX` the acrylic is off and the
+  window is clear (acrylic first, then `none`: that order keeps a normal
+  window see-through with its frame, corners and shadow). It's the only
+  see-through mode. Controls, cards and the web page never change.
 - Large, soft gradients (anything spanning more than a few dozen pixels,
   like the glass light or the smooth-divider glows) band into rings in
   plain CSS: Chromium doesn't dither them. Draw them in `ui-backdrop.ts`,

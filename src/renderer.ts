@@ -30,7 +30,9 @@ import {
   type DefaultBrowserState,
   type DownloadAction,
   type DownloadInfo,
+  GLASS_FROSTED_MAX,
   type GlassColors,
+  glassLayer,
   type HistoryEntry,
   type PanelPage,
   SEARCH_ENGINES,
@@ -1018,6 +1020,8 @@ const glassTransparencyValue = $<HTMLOutputElement>(
 let glassWanted = false;
 /** Percent see-through, or null for the color mode's own amount. */
 let glassAmount: number | null = null;
+/** The slider is being moved: don't let saved settings pull it back. */
+let glassDragging = false;
 let glassSource: GlassColors = 'accent';
 /** The open website's main colors (from main), or null when none shows. */
 let pageColors: string[] | null = null;
@@ -1053,7 +1057,7 @@ function applyGlass() {
   let extra: string[] = [];
   if (glassSource === 'behind') {
     glassColorsNote.textContent = behind
-      ? "Shows what's behind Terra, blurred by Windows"
+      ? "Shows what's behind Terra"
       : 'Transparency effects are off in Windows: using the accent';
   } else if (glassSource === 'page') {
     main = pageColors?.[0] ?? null;
@@ -1067,19 +1071,31 @@ function applyGlass() {
   const style = document.body.style;
   const set = (name: string, value: string | null | undefined) =>
     value ? style.setProperty(name, value) : style.removeProperty(name);
-  // --glass-behind is how solid the layer over the blur is.
-  set('--glass-behind', glassAmount === null ? null : `${100 - glassAmount}%`);
-  const shown = Math.round(
-    100 -
-      parseFloat(
-        getComputedStyle(document.body).getPropertyValue('--glass-behind'),
-      ),
+  // --glass-behind is how solid the layer over what's behind is.
+  set('--glass-sheen', null);
+  set(
+    '--glass-behind',
+    glassAmount === null ? null : `${glassLayer(glassAmount)}%`,
   );
+  const look = getComputedStyle(document.body);
+  if (behind && glassAmount !== null && glassAmount > GLASS_FROSTED_MAX) {
+    // Clear: the sheen goes away too, so 100% is really clear.
+    const sheen = look.getPropertyValue('--glass-sheen');
+    const alpha = Number(sheen.match(/[\d.]+/g)?.[3] ?? 0);
+    const left = (100 - glassAmount) / (100 - GLASS_FROSTED_MAX);
+    set('--glass-sheen', `rgba(255, 255, 255, ${alpha * left})`);
+  }
+  const solid = parseFloat(look.getPropertyValue('--glass-behind'));
+  const shown =
+    glassAmount ?? Math.round(((100 - solid) / 100) * GLASS_FROSTED_MAX);
+  const clear = shown > GLASS_FROSTED_MAX;
   glassTransparencyRow.classList.toggle('disabled', !behind);
   glassTransparency.disabled = !behind;
   // Always there, so it can be found; says what it needs to work.
   glassTransparencyNote.textContent = behind
-    ? 'How much shows through the blur'
+    ? clear
+      ? 'Clear, without blur'
+      : `Frosted up to ${GLASS_FROSTED_MAX}%, then clear without blur`
     : oled
       ? 'Off in OLED dark'
       : !on
@@ -1103,12 +1119,19 @@ glassColorsSelect.addEventListener('change', () => {
 
 // Live while dragging; saved once it's let go.
 glassTransparency.addEventListener('input', () => {
+  const wasClear = (glassAmount ?? 0) > GLASS_FROSTED_MAX;
+  glassDragging = true;
   glassAmount = glassTransparency.valueAsNumber;
   applyGlass();
+  // The blur belongs to the window: main switches it as it's crossed.
+  if (glassAmount > GLASS_FROSTED_MAX !== wasClear) {
+    window.browser.updateSettings({ glassTransparency: glassAmount });
+  }
 });
-glassTransparency.addEventListener('change', () =>
-  window.browser.updateSettings({ glassTransparency: glassAmount }),
-);
+glassTransparency.addEventListener('change', () => {
+  glassDragging = false;
+  window.browser.updateSettings({ glassTransparency: glassAmount });
+});
 
 window.terra.on<string[] | null>('terra:page-colors', (colors) => {
   pageColors = colors?.length ? colors : null;
@@ -1911,7 +1934,7 @@ window.browser.onSettingsChanged((settings) => {
   colors.backgroundTint = settings.backgroundTint;
   glassWanted = settings.liquidGlass;
   glassSource = settings.glassColors;
-  glassAmount = settings.glassTransparency;
+  if (!glassDragging) glassAmount = settings.glassTransparency;
   // Also applies the background tint.
   applyAccent(settings.accentColor);
   for (const input of themeInputs) {

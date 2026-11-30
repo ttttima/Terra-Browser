@@ -111,6 +111,21 @@ export const SLEEP_CHOICES = [0, 5, 15, 30, 60, 180];
  */
 export type GlassColors = 'accent' | 'behind' | 'page';
 
+/**
+ * The "Behind the window" transparency slider has two parts, because
+ * Windows' blur is either fully on or off: up to this percent the background
+ * is frosted, above it the blur is off and it gets clearer up to 100.
+ */
+export const GLASS_FROSTED_MAX = 75;
+/** How solid (percent) the layer is where the clear part starts. */
+const GLASS_CLEAR_START = 60;
+
+/** How solid the layer over what's behind is, for a slider position. */
+export const glassLayer = (transparency: number) =>
+  transparency > GLASS_FROSTED_MAX
+    ? ((100 - transparency) / (100 - GLASS_FROSTED_MAX)) * GLASS_CLEAR_START
+    : 100 - (transparency / GLASS_FROSTED_MAX) * 100;
+
 export const GLASS_COLORS: GlassColors[] = ['accent', 'behind', 'page'];
 
 export interface PageEdges {
@@ -532,7 +547,7 @@ export interface Settings {
   glassColors: GlassColors;
   /**
    * "Behind the window" glass: how see-through the background is, 0 to 100
-   * percent, or null for the color mode's own amount.
+   * percent (see glassLayer), or null for the color mode's own amount.
    */
   glassTransparency: number | null;
   /** Zoom and fade the window when it opens and closes. */
