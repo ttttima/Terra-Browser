@@ -1510,7 +1510,8 @@ body.smooth-dividers .pop-group-end::after {
   opacity: 0.4;
 }
 
-.setting-row.disabled .switch {
+.setting-row.disabled .switch,
+.setting-row.disabled .slider {
   cursor: default;
 }
 

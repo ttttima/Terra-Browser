@@ -1009,7 +1009,8 @@ const liquidGlass = $<HTMLInputElement>('#setting-liquid-glass');
 const glassColorsRow = $<HTMLDivElement>('#glass-colors-row');
 const glassColorsNote = $<HTMLElement>('#glass-colors-note');
 const glassColorsSelect = $<HTMLSelectElement>('#setting-glass-colors');
-const glassTransparencyRow = $<HTMLLabelElement>('#glass-transparency-row');
+const glassTransparencyRow = $<HTMLDivElement>('#glass-transparency-row');
+const glassTransparencyNote = $<HTMLElement>('#glass-transparency-note');
 const glassTransparency = $<HTMLInputElement>('#setting-glass-transparency');
 const glassTransparencyValue = $<HTMLOutputElement>(
   '#glass-transparency-value',
@@ -1074,7 +1075,18 @@ function applyGlass() {
         getComputedStyle(document.body).getPropertyValue('--glass-behind'),
       ),
   );
-  glassTransparencyRow.hidden = !behind;
+  glassTransparencyRow.classList.toggle('disabled', !behind);
+  glassTransparency.disabled = !behind;
+  // Always there, so it can be found; says what it needs to work.
+  glassTransparencyNote.textContent = behind
+    ? 'How much shows through the blur'
+    : oled
+      ? 'Off in OLED dark'
+      : !on
+        ? 'Turn on Liquid glass first'
+        : glassSource !== 'behind'
+          ? 'Set Glass colors to "Behind the window" first'
+          : 'Transparency effects are off in Windows';
   glassTransparency.value = String(shown);
   glassTransparency.style.setProperty('--value', `${shown}%`);
   glassTransparencyValue.textContent = `${shown}%`;
