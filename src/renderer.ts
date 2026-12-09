@@ -815,6 +815,12 @@ for (const button of categories) {
 }
 window.browser.onShowPage(showPage);
 
+// Privacy's "Saved passwords" row opens the Passwords page, ready to search.
+$<HTMLButtonElement>('#privacy-passwords').addEventListener('click', () => {
+  showPage('passwords');
+  $<HTMLInputElement>('#passwords-search').focus();
+});
+
 /** Footer buttons: open their page, or close the panel if already there. */
 function togglePage(page: PanelPage, isThere: boolean) {
   const open = document.body.classList.contains('settings-open');
