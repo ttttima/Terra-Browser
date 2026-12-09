@@ -117,11 +117,37 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) ('terra-update-' + [guid]::NewGuid(
 Expand-Archive -Path ${quote(update.file)} -DestinationPath $temp -Force
 $source = $temp
 if (-not (Test-Path (Join-Path $source 'Terra.exe'))) { $source = (Get-ChildItem $temp -Directory | Select-Object -First 1).FullName }
-Copy-Item -Path (Join-Path $source '*') -Destination ${quote(dir)} -Recurse -Force
+# Terra.exe carries a fingerprint of resources\\app.asar: with a new app.asar
+# and the old Terra.exe, Terra refuses to start. So Terra.exe goes first,
+# retried while something (a Terra still closing, antivirus) holds it, and
+# if it can't be replaced nothing else is: the old version keeps working.
+$oldExe = Join-Path $temp 'old-Terra.exe'
+$exeCopied = $false
+$deadline = (Get-Date).AddSeconds(60)
+while (-not $exeCopied -and (Get-Date) -lt $deadline) {
+  try {
+    Copy-Item -Path (Join-Path ${quote(dir)} 'Terra.exe') -Destination $oldExe -Force -ErrorAction Stop
+    Copy-Item -Path (Join-Path $source 'Terra.exe') -Destination ${quote(dir)} -Force -ErrorAction Stop
+    $exeCopied = $true
+  }
+  catch { Start-Sleep -Milliseconds 500 }
+}
+if ($exeCopied) {
+  $copied = $false
+  $deadline = (Get-Date).AddSeconds(60)
+  while (-not $copied -and (Get-Date) -lt $deadline) {
+    try { Copy-Item -Path (Join-Path $source '*') -Destination ${quote(dir)} -Recurse -Force -ErrorAction Stop; $copied = $true }
+    catch { Start-Sleep -Milliseconds 500 }
+  }
+  # Only part of it went in and app.asar is still the old one: so is Terra.exe.
+  $asar = 'resources\\app.asar'
+  $asarNew = (Get-FileHash (Join-Path ${quote(dir)} $asar)).Hash -eq (Get-FileHash (Join-Path $source $asar)).Hash
+  if (-not $copied -and -not $asarNew -and (Test-Path $oldExe)) { Copy-Item -Path $oldExe -Destination (Join-Path ${quote(dir)} 'Terra.exe') -Force -ErrorAction SilentlyContinue }
+}
 Get-ChildItem ${quote(dir)} -Recurse -File | Unblock-File
 $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Terra'
 $entry = Get-ItemProperty $key -ErrorAction SilentlyContinue
-if ($entry -and $entry.InstallLocation -eq ${quote(dir)}) { Set-ItemProperty $key -Name DisplayVersion -Value ${quote(update.version)} }
+if ($copied -and $entry -and $entry.InstallLocation -eq ${quote(dir)}) { Set-ItemProperty $key -Name DisplayVersion -Value ${quote(update.version)} }
 Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
 # Windows keeps showing a cached copy of the old icon on the desktop and taskbar; ask it to redraw.
 Start-Process -FilePath (Join-Path $env:WINDIR 'System32\\ie4uinit.exe') -ArgumentList '-show' -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
