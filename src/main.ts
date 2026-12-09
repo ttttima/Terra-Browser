@@ -2590,28 +2590,47 @@ function setAutoRefresh(tab: Tab, on: boolean) {
   sendState();
 }
 
-/** Where a hold of the reload key started (cleared when it's let go). */
-let reloadHold: { key: string; timer: ReturnType<typeof setTimeout> } | null =
-  null;
+/**
+ * Longest wait for the held key's next repeat before the hold counts as let
+ * go. Windows' slowest repeat delay is 1 s; after that repeats come ~30 a
+ * second.
+ */
+const HOLD_GAP_MS = 1200;
+
+/** A hold of the reload key: which key, for which tab, since when. */
+let reloadHold: {
+  key: string;
+  tabId: number;
+  turnOn: boolean;
+  startedAt: number;
+  /** Ends the hold when the key stops repeating. */
+  gap: ReturnType<typeof setTimeout>;
+} | null = null;
 
 function endReloadHold() {
   if (!reloadHold) return;
-  clearTimeout(reloadHold.timer);
+  clearTimeout(reloadHold.gap);
   reloadHold = null;
   sendToUi('terra:refresh-hold', null);
 }
 
+const waitForRepeat = () => setTimeout(endReloadHold, HOLD_GAP_MS);
+
 /**
- * "Auto-refresh by holding F5": the first press reloads as usual and starts
- * a HOLD_TO_REFRESH_MS timer; letting go cancels it, otherwise auto-refresh
- * turns on (or off) for the tab. The key's repeats while held don't reload
- * again.
+ * "Auto-refresh by holding F5": the first press reloads as usual; if the
+ * key is still held (it keeps repeating) after HOLD_TO_REFRESH_MS,
+ * auto-refresh turns on (or off) for the tab. The key's repeats while held
+ * don't reload again.
+ *
+ * Only the repeats prove the key is held: a key-up can get lost (the page
+ * reloading, another window taking the focus), and waiting for it alone
+ * turned auto-refresh on after a quick press. No repeat for HOLD_GAP_MS,
+ * or a key-up, and the hold is over.
  *
  * The key events are left to go through: Chromium drops the key-up of a
- * key press that was blocked, and without it the hold couldn't end.
- * Returns 'reload' for the first press (reload, don't block), 'quiet' for
- * the rest of a hold (do nothing, don't block), or null when it's not a
- * hold.
+ * key press that was blocked. Returns 'reload' for the first press
+ * (reload, don't block), 'quiet' for the rest of a hold (do nothing, don't
+ * block), or null when it's not a hold.
  */
 function handleReloadHold(input: Input): 'reload' | 'quiet' | null {
   if (input.type === 'keyUp') {
@@ -2630,18 +2649,31 @@ function handleReloadHold(input: Input): 'reload' | 'quiet' | null {
     meta: input.meta,
   });
   if (!combo || settings.bindings.reload !== combo) return null;
-  if (input.isAutoRepeat) return 'quiet';
+  if (input.isAutoRepeat) {
+    const hold = reloadHold;
+    if (!hold || hold.key !== input.key) return 'quiet';
+    clearTimeout(hold.gap);
+    if (Date.now() - hold.startedAt < HOLD_TO_REFRESH_MS) {
+      hold.gap = waitForRepeat();
+      return 'quiet';
+    }
+    // Held long enough. Later repeats of this hold do nothing.
+    reloadHold = null;
+    sendToUi('terra:refresh-hold', null);
+    const tab = findTab(hold.tabId);
+    if (tab && tab.id === activeTabId) setAutoRefresh(tab, hold.turnOn);
+    return 'quiet';
+  }
   const tab = activeTab();
   if (!tab || tab.isNewTab || settingsOpen || !pageOf(tab)) return null;
   endReloadHold();
   const turnOn = !tab.autoRefresh;
   reloadHold = {
     key: input.key,
-    timer: setTimeout(() => {
-      reloadHold = null;
-      sendToUi('terra:refresh-hold', null);
-      if (findTab(tab.id)) setAutoRefresh(tab, turnOn);
-    }, HOLD_TO_REFRESH_MS),
+    tabId: tab.id,
+    turnOn,
+    startedAt: Date.now(),
+    gap: waitForRepeat(),
   };
   // The UI shows the hold filling up, and what letting go now would do.
   sendToUi('terra:refresh-hold', turnOn ? 'on' : 'off');
