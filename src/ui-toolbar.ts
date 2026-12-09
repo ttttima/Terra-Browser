@@ -2,6 +2,7 @@
 // the question bar under the toolbar, and dropping files or links on Terra.
 import type { BrowserState, FindResult, Notice, Suggestion } from './shared';
 import { $, icon, terra, type IconName } from './ui-common';
+import { setHintedTitle } from './ui-shortcut-hints';
 
 // ---------------------------------------------------------------- suggestions
 
@@ -310,9 +311,11 @@ window.browser.onStateChanged((state: BrowserState) => {
   const canBookmark = state.security !== 'none';
   bookmarkButton.hidden = !canBookmark;
   bookmarkButton.classList.toggle('active', state.bookmarked);
-  bookmarkButton.title = state.bookmarked
-    ? 'Remove bookmark'
-    : 'Bookmark this page';
+  setHintedTitle(
+    bookmarkButton,
+    state.bookmarked ? 'Remove bookmark' : 'Bookmark this page',
+    'bookmarkPage',
+  );
   zoomChip.hidden = state.zoom === 100;
   zoomChip.textContent = `${state.zoom}%`;
 });

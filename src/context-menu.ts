@@ -9,6 +9,7 @@ import {
   type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron';
+import type { ActionId } from './shared';
 
 export interface PageMenuActions {
   openTab: (
@@ -25,8 +26,22 @@ export interface PageMenuActions {
   toggleBookmark: () => void;
   isBookmarked: boolean;
   isPrivate: boolean;
+  /** The key bound to an action, when "Show shortcuts" is on. */
+  shortcut?: (action: ActionId) => string;
   /** Items added by extensions (chrome.contextMenus). */
   extensionItems?: MenuItem[];
+}
+
+/**
+ * A binding ("Ctrl+Shift+T", "Alt+ArrowLeft") as the shortcut text shown on
+ * the right of a menu item. Mouse buttons can't be shown there.
+ */
+function accelerator(binding: string | undefined) {
+  if (!binding || binding.startsWith('Mouse')) return undefined;
+  return binding
+    .replace(/Arrow(Left|Right|Up|Down)$/, '$1')
+    .replace(/\+\+$/, '+Plus')
+    .replace(/^\+$/, 'Plus');
 }
 
 const short = (text: string, max = 32) =>
@@ -64,6 +79,11 @@ export function showPageMenu(
     }
   };
   const flags = params.editFlags;
+  /** Shows the action's key on the right; the menu doesn't listen for it. */
+  const keys = (action: ActionId) => {
+    const shown = accelerator(actions.shortcut?.(action));
+    return shown ? { accelerator: shown, registerAccelerator: false } : {};
+  };
 
   // Spelling fixes first, like other browsers.
   if (params.isEditable && params.misspelledWord) {
@@ -210,21 +230,32 @@ export function showPageMenu(
         label: 'Back',
         enabled: contents.navigationHistory.canGoBack(),
         click: () => contents.navigationHistory.goBack(),
+        ...keys('back'),
       },
       {
         label: 'Forward',
         enabled: contents.navigationHistory.canGoForward(),
         click: () => contents.navigationHistory.goForward(),
+        ...keys('forward'),
       },
-      { label: 'Reload', click: () => contents.reload() },
+      { label: 'Reload', click: () => contents.reload(), ...keys('reload') },
       { type: 'separator' },
       {
         label: actions.isBookmarked ? 'Remove bookmark' : 'Bookmark this page',
         click: actions.toggleBookmark,
+        ...keys('bookmarkPage'),
       },
-      { label: 'Save page as…', click: actions.savePage },
-      { label: 'Print…', click: actions.print },
-      { label: 'View page source', click: actions.viewSource },
+      {
+        label: 'Save page as…',
+        click: actions.savePage,
+        ...keys('savePage'),
+      },
+      { label: 'Print…', click: actions.print, ...keys('print') },
+      {
+        label: 'View page source',
+        click: actions.viewSource,
+        ...keys('viewSource'),
+      },
     );
     separator();
   }
@@ -232,6 +263,7 @@ export function showPageMenu(
   items.push({
     label: 'Inspect',
     click: () => contents.inspectElement(params.x, params.y),
+    ...keys('devTools'),
   });
   const menu = Menu.buildFromTemplate(items);
   const extra = actions.extensionItems ?? [];

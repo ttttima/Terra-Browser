@@ -366,6 +366,7 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     forceDark: value.forceDark === true,
     scrollTabs: value.scrollTabs === true,
     holdToAutoRefresh: value.holdToAutoRefresh === true,
+    showShortcuts: value.showShortcuts === true,
     sleepTabsAfter: SLEEP_CHOICES.includes(Number(value.sleepTabsAfter))
       ? Number(value.sleepTabsAfter)
       : DEFAULT_SETTINGS.sleepTabsAfter,
@@ -2032,6 +2033,8 @@ function wireTab(tab: Tab) {
       toggleBookmark: () => toggleBookmarkFor(tab),
       isBookmarked: isBookmarked(url),
       isPrivate: tab.isPrivate,
+      shortcut: (action) =>
+        settings.showShortcuts ? settings.bindings[action] : '',
     });
   });
 

@@ -9,6 +9,7 @@ import './ui-google';
 import './ui-extensions';
 import { renderSpaces } from './ui-spaces';
 import { icon } from './ui-common';
+import { setHintedTitle } from './ui-shortcut-hints';
 import {
   attachSuggestions,
   closeSuggestions,
@@ -439,9 +440,11 @@ function renderTabs(state: TabsState) {
   }
   privateNote.hidden = !active?.isPrivate;
 
-  $('#toggle-sidebar').title = state.sidebarCollapsed
-    ? 'Expand sidebar'
-    : 'Collapse sidebar';
+  setHintedTitle(
+    $('#toggle-sidebar'),
+    state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
+    'toggleSidebar',
+  );
 
   const ids = new Set(state.tabs.map((tab) => tab.id));
   for (const [id, element] of tabElements) {
@@ -720,6 +723,7 @@ const showDividers = $<HTMLInputElement>('#setting-show-dividers');
 const forceDark = $<HTMLInputElement>('#setting-force-dark');
 const scrollTabs = $<HTMLInputElement>('#setting-scroll-tabs');
 const holdRefresh = $<HTMLInputElement>('#setting-hold-refresh');
+const showShortcuts = $<HTMLInputElement>('#setting-show-shortcuts');
 const sleepTabs = $<HTMLSelectElement>('#setting-sleep-tabs');
 for (const minutes of SLEEP_CHOICES) {
   const label =
@@ -862,6 +866,9 @@ askDownload.addEventListener('change', () =>
 );
 windowAnimations.addEventListener('change', () =>
   window.browser.updateSettings({ windowAnimations: windowAnimations.checked }),
+);
+showShortcuts.addEventListener('change', () =>
+  window.browser.updateSettings({ showShortcuts: showShortcuts.checked }),
 );
 holdRefresh.addEventListener('change', () =>
   window.browser.updateSettings({ holdToAutoRefresh: holdRefresh.checked }),
@@ -1958,6 +1965,7 @@ window.browser.onSettingsChanged((settings) => {
   forceDark.checked = settings.forceDark;
   scrollTabs.checked = settings.scrollTabs;
   holdRefresh.checked = settings.holdToAutoRefresh;
+  showShortcuts.checked = settings.showShortcuts;
   sleepTabs.value = String(settings.sleepTabsAfter);
   scrollTabsEnabled = settings.scrollTabs;
   windowAnimations.checked = settings.windowAnimations;

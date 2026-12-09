@@ -527,6 +527,8 @@ export interface Settings {
   scrollTabs: boolean;
   /** Holding the reload key (F5) for 2 s turns auto-refresh on or off. */
   holdToAutoRefresh: boolean;
+  /** Button tooltips and the right-click menu show each action's shortcut. */
+  showShortcuts: boolean;
   /** Tabs unused this many minutes go to sleep and free their memory (0 = never). */
   sleepTabsAfter: number;
   /** Show a Save dialog for every download instead of using Downloads. */
@@ -607,6 +609,7 @@ export const DEFAULT_SETTINGS: Settings = {
   forceDark: false,
   scrollTabs: false,
   holdToAutoRefresh: false,
+  showShortcuts: false,
   sleepTabsAfter: 30,
   askDownloadLocation: false,
   bindings: defaultBindings(),
