@@ -58,7 +58,13 @@ import {
   removeExtension,
   selectExtensionTab,
 } from './extensions';
-import { loadSession, saveSession } from './session-store';
+import {
+  MAX_SAVED_ENTRIES,
+  loadSession,
+  saveSession,
+  type SavedClosedTab,
+  type SavedHistory,
+} from './session-store';
 import { loadSpaces, saveSpaces, type Space } from './spaces-store';
 import {
   adsAllowed,
@@ -288,7 +294,8 @@ const spaceActiveTab = new Map<string, number>();
 /** Two tabs side by side (one split view at a time). */
 let split: SplitInfo | null = null;
 let nextTabId = 1;
-let closedTabUrls: string[] = [];
+/** Closed tabs, newest last, with their history; kept across restarts. */
+let closedTabs: SavedClosedTab[] = [];
 let htmlFullScreen = false;
 let settingsOpen = false;
 /** Web pages are hidden while the window zooms in or out (see animations). */
@@ -576,6 +583,9 @@ function sendSettings() {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** Pages that come back from a saved session (not error pages). */
+const isSavableUrl = (url: string) => /^(https?|file):/i.test(url);
 
 function isWebUrl(url: string) {
   return /^https?:\/\//i.test(url);
@@ -946,6 +956,39 @@ function sendTabs() {
   persistSession();
 }
 
+/**
+ * A tab's back/forward history for saving: web pages only (an error page
+ * would come back as itself), at most MAX_SAVED_ENTRIES around the page it
+ * is on. Null when it has none worth keeping.
+ */
+function historyOf(tab: Tab, url: string): SavedHistory | null {
+  let entries: Electron.NavigationEntry[];
+  let index: number;
+  if (tab.sleptHistory) {
+    ({ entries, index } = tab.sleptHistory);
+  } else {
+    const contents = pageOf(tab);
+    if (!contents || contents.isDestroyed()) return null;
+    entries = contents.navigationHistory.getAllEntries();
+    index = contents.navigationHistory.getActiveIndex();
+  }
+  // An error page would come back as itself: leave those entries out.
+  if (!entries[index] || !isSavableUrl(entries[index].url)) return null;
+  const kept = entries.filter((e) => isSavableUrl(e.url));
+  const at = entries.slice(0, index).filter((e) => isSavableUrl(e.url)).length;
+  if (kept.length < 2) return null;
+  const start = Math.max(
+    0,
+    Math.min(at - MAX_SAVED_ENTRIES / 2, kept.length - MAX_SAVED_ENTRIES),
+  );
+  return {
+    entries: kept
+      .slice(start, start + MAX_SAVED_ENTRIES)
+      .map((e) => ({ url: e.url, title: e.title.slice(0, 200) })),
+    index: at - start,
+  };
+}
+
 /** Remembers the open tabs (not private ones) for the next start. */
 function persistSession() {
   if (sessionFrozen) return;
@@ -958,9 +1001,11 @@ function persistSession() {
         title: tabTitle(tab),
         pinned: tab.pinned,
         space: tab.spaceId,
+        history: historyOf(tab, shownUrl(tab)),
       }))
       .filter((tab) => /^(https?|file):/i.test(tab.url)),
     active: Math.max(0, active),
+    closed: closedTabs,
   });
 }
 
@@ -1619,7 +1664,8 @@ function watchGoogleSignIn() {
 async function clearBrowsingData() {
   await session.defaultSession.clearStorageData();
   await session.defaultSession.clearCache();
-  closedTabUrls = [];
+  closedTabs = [];
+  persistSession();
   clearHistory();
 }
 
@@ -1754,6 +1800,8 @@ function createTab(
     lazyTitle?: string;
     /** The space it goes in (default: the open one). */
     spaceId?: string;
+    /** Its back/forward history (reopened or restored tab). */
+    history?: SavedHistory;
   } = {},
 ) {
   const win = window;
@@ -1785,7 +1833,7 @@ function createTab(
     autoRefreshTimer: null,
     isPrivate,
     lazyUrl: options.lazyTitle !== undefined ? url : null,
-    sleptHistory: null,
+    sleptHistory: options.history ?? null,
     lastShown: Date.now(),
     lastInput: 0,
     blockedPopups: [],
@@ -1816,7 +1864,16 @@ function createTab(
   wireTab(tab);
 
   if (url && !tab.lazyUrl) {
-    view.webContents.loadURL(url).catch(() => {
+    const contents = view.webContents;
+    const history = tab.sleptHistory;
+    tab.sleptHistory = null;
+    // A reopened tab gets its Back and Forward pages back.
+    (history
+      ? contents.navigationHistory
+          .restore({ entries: history.entries, index: history.index })
+          .catch(() => contents.loadURL(url))
+      : contents.loadURL(url)
+    ).catch(() => {
       // Load errors are shown by the did-fail-load handler.
     });
   }
@@ -1839,8 +1896,12 @@ function closeTab(id: number) {
 
   const url = shownUrl(tab);
   if (isWebUrl(url) && !tab.isPrivate) {
-    closedTabUrls.push(url);
-    closedTabUrls = closedTabUrls.slice(-MAX_CLOSED_TABS);
+    closedTabs.push({
+      url,
+      title: tabTitle(tab),
+      history: historyOf(tab, url),
+    });
+    closedTabs = closedTabs.slice(-MAX_CLOSED_TABS);
   }
 
   if (window && !window.isDestroyed()) {
@@ -1972,8 +2033,10 @@ function scrollTabs(step: number) {
 }
 
 function reopenClosedTab() {
-  const url = closedTabUrls.pop();
-  if (url) createTab(url);
+  const closed = closedTabs.pop();
+  if (!closed) return;
+  createTab(closed.url, { history: closed.history ?? undefined });
+  persistSession();
 }
 
 /** Same as --duration in index.css: the sidebar slide's length. */
@@ -3851,7 +3914,7 @@ function showTabMenu(id: number) {
     { type: 'separator' },
     {
       label: 'Reopen closed tab',
-      enabled: closedTabUrls.length > 0,
+      enabled: closedTabs.length > 0,
       click: () => reopenClosedTab(),
     },
   ]).popup({ window });
@@ -4190,6 +4253,8 @@ function createWindow(urls: string[] = []) {
     );
   }
 
+  // "Reopen closed tab" works after a restart too.
+  if (!sessionRestored) closedTabs = loadSession().closed;
   let restored = false;
   if (!sessionRestored && settings.startup === 'restore') {
     const saved = loadSession();
@@ -4198,6 +4263,7 @@ function createWindow(urls: string[] = []) {
       const made = createTab(tab.url, {
         lazyTitle: tab.title,
         pinned: tab.pinned,
+        history: tab.history ?? undefined,
         activate: false,
         // Tabs saved before Spaces (or of a deleted space) go in the first.
         spaceId: spaces.some((s) => s.id === tab.space)

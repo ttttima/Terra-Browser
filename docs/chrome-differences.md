@@ -225,10 +225,11 @@ worth a test with a real extension.
       Ctrl + numpad plus. Fix: several keys per action in `shared.ts`,
       then add these. **M**
       Done: every action now holds a list of keys (Settings, Features, Shortcuts: chips with a remove button and a + button). Old settings migrate (an action still on its one default key gets the new ones, unless another action uses that key). New defaults: Ctrl+R, Ctrl+Shift+R, Shift+F5, Alt+Left/Right, Alt+D, F6, Ctrl+PageUp/PageDown, Ctrl+Shift+I, Ctrl++; new actions Go to tab 1 to 8 (Ctrl+1..8), last tab (Ctrl+9), Find next and previous (Ctrl+G, F3 and with Shift). Tested with real key events. Find next with a key pressed while the page itself has the focus skipped matches in the test; with the find bar focused it steps correctly.
-- [ ] **5.3 Reopened and restored tabs lose their past.** Code. "Reopen
+- [x] **5.3 Reopened and restored tabs lose their past.** Code. "Reopen
       closed tab" and the tabs saved for the next start keep only the
       address: no Back history, scroll position or typed text. Closed tabs
       (25) are forgotten when Terra closes. **M**
+      Done: session.json now keeps each tab's back/forward pages (url and title, 50 at most around the current page, web and file addresses only, error pages left out) and the closed-tabs list (25). Reopen closed tab brings the pages back, also after a restart; restored tabs still load only when opened. Old session.json files load. Tested: 3 pages, close, reopen, Back x2; restart, Back x2 on a restored tab, reopen a closed tab after the restart and go Back.
 - [ ] **5.4 Address bar.** Code. Four fixed search engines: no custom ones
       and no site search (`yt` + Tab). No "Paste and go". `chrome://`
       pages (`chrome://gpu`, `chrome://version`) become a search. **M**
