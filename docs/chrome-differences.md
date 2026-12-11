@@ -1,0 +1,259 @@
+# Terra vs Chrome: what works differently, and what to fix
+
+Checked on 2026-12-11 against Terra 0.8.7 (Electron 45, Chromium 156). Looks
+are left out on purpose: this is only about what websites and the browser
+can do.
+
+How each item was checked:
+
+- **Tested**: seen in a running test copy of Terra.
+- **Code**: read from Terra's source, not run.
+- **Unchecked**: expected from how Electron works, still needs a real test.
+
+Size of the fix: **S** (an hour or less), **M** (a day), **L** (several
+days), **No** (not possible in Electron, or against Terra's rules).
+
+## 1. Websites break or behave wrongly (fix first)
+
+- [ ] **1.1 Sites see every permission as already blocked.** Tested. On a
+      site that was never asked, `Notification.permission` is `denied` and
+      `navigator.permissions.query` answers `denied` for location, camera,
+      microphone, notifications, clipboard and MIDI. Chrome answers
+      `default` / `prompt`. Sites that look before asking show "you blocked
+      this" and never ask. Cause: `setPermissionCheckHandler` in `main.ts`
+      can only say yes or no. Fix: for sites with no saved decision, report
+      `prompt` / `default` from the page side (`tab-preload.ts`, main
+      world). **M**
+- [ ] **1.2 A page with unsaved changes can't be left.** Tested. After one
+      click on a page that uses `beforeunload` (mail being written, web
+      editors, forms), a navigation was refused with no question shown.
+      Chrome asks "Leave site?". Reload, Back and the address bar go the
+      same way (not each tested). Closing the tab still works. Fix: handle
+      `will-prevent-unload` in `wireTab` and ask Leave / Stay. **S**
+- [ ] **1.3 No pop-up blocker.** Tested. A page opened two tabs and one
+      window with no click at all. Chrome blocks these and shows "Pop-up
+      blocked". Fix: in `setWindowOpenHandler`, allow only shortly after a
+      click or key press in that tab; otherwise ask in the question bar and
+      remember the answer per site. **M**
+- [ ] **1.4 Sound plays by itself.** Tested. `audio.play()` and
+      `AudioContext` run with no click. Chrome blocks sound until you
+      interact with the page. Fix: the `autoplay-policy` switch set to
+      `document-user-activation-required` before the app is ready. **S**
+- [ ] **1.5 `prompt()` throws an error.** Tested: "prompt() is not
+      supported." Chrome shows a text box. Fix: replace `window.prompt` in
+      the page with one that asks through Terra. **M**
+- [ ] **1.6 `alert()` and `confirm()` are Windows message boxes.** Unchecked.
+      Chrome shows them inside the tab and lets you stop a page that keeps
+      showing them. Fix: show them in Terra's own UI, with "don't let this
+      page ask again". **M**
+- [ ] **1.7 Sign-in through the browser (FedCM) never answers.** Tested.
+      `IdentityCredential` exists, but the request hangs with nothing
+      shown, so sites that use it for "Sign in with Google" wait forever.
+      Fix: turn the `FedCm` feature off so sites fall back to their normal
+      sign-in window. **S**
+- [ ] **1.8 Payment Request is broken.** Tested. `PaymentRequest` exists but
+      `canMakePayment()` throws. Checkout pages that try it first can
+      fail. Fix: turn the feature off (`disableBlinkFeatures`) so sites
+      show their card form. **S**
+- [ ] **1.9 Bluetooth, USB and serial devices never connect.** Tested. All
+      three end in "no device selected". Chrome shows a device list. HID
+      (keyboards, mice) already works. Fix: the same picker as
+      `devices.ts` for `select-bluetooth-device`, `select-usb-device` and
+      `select-serial-port`. **M**
+- [ ] **1.10 Web apps can't save back to your files.** Code. The
+      `fileSystem` permission (File System Access: editors that save into
+      an opened file or folder) isn't in `permissionNames`, so it's denied.
+      Fix: add it with its own question. **S**
+- [ ] **1.11 Quiet permissions are denied.** Tested. Keep screen awake,
+      persistent storage, background sync, motion sensors, storage access
+      and local fonts all answer `denied`; `navigator.storage.persist()`
+      returns `false`. Chrome allows the first four without asking. Fix:
+      add them to `AUTO_ALLOWED`; ask for local fonts. **S**
+- [ ] **1.12 Web push doesn't exist.** Tested: "push service not
+      available". Sites can't notify you while their tab is closed.
+      Electron has no push service on Windows. Fix: hide `PushManager` so
+      sites don't offer it. **No** (real push), **S** (hiding)
+- [ ] **1.13 Pop-up windows are bare.** Code, partly tested. Sign-in and
+      call windows open at a fixed 520x680 whatever size the site asked
+      for, show no address, get no password filling, and every permission
+      asked from them is denied (`if (!tab) return callback(false)`). A
+      page that fails to load in one stays blank (tested). Fix: give them a
+      small bar with the address, the asked size, and the question bar.
+      **M**
+- [ ] **1.14 Sites are told only one language.** Tested. The
+      `Accept-Language` header is `en-US`, while the page sees
+      `en-US, pl`. Chrome sends the whole list. There's no language
+      setting. Fix: send the full list, add a Languages setting (also for
+      spell check, which follows Windows today). **S**
+- [ ] **1.15 Terra doesn't call itself Chrome.** Tested. `window.chrome` is
+      an empty object and the brand list says only "Chromium". Sites that
+      check for "Google Chrome" may show "unsupported browser". Terra
+      already adds the brand for Google sign-in and the Web Store only.
+      Fix: do it for every site, and fill `window.chrome` the same way.
+      **S**
+- [ ] **1.16 Location may not work.** Unchecked (the test window was
+      hidden, so the request waited). Electron ships without Google's
+      location service. Test on a real site; if it fails, use Windows'
+      location. **M**
+- [ ] **1.17 Voice typing may not work.** Unchecked. `SpeechRecognition`
+      exists, but Electron has no speech service behind it. If it fails,
+      hide it. **S**
+- [ ] **1.18 Chrome's built-in AI is there but empty.** Tested.
+      `LanguageModel` says `unavailable`; `Translator.availability()`
+      never answers. Fix: turn these features off. **S**
+- [ ] **1.19 No Share from pages.** Tested: `navigator.share` is missing.
+      Sites fall back to their own share buttons. Low priority. **M**
+
+## 2. Safety and privacy
+
+- [ ] **2.1 No warnings for dangerous sites or downloads.** Code. Chrome
+      has Safe Browsing. Terra has only the ad and tracker list. Sending
+      addresses to Google is against Terra's rules; a phishing and malware
+      list kept on the computer (like the ad list) fits. **M**
+- [ ] **2.2 Bad certificates: no explanation, no way through.** Code,
+      partly tested. An expired or self-signed certificate shows "Can't
+      reach this page" with a code. Chrome explains and offers "Proceed
+      anyway", which routers, NAS boxes and dev servers need. Fix: a
+      `certificate-error` page with Go back and Continue for this tab.
+      **M**
+- [ ] **2.3 A crashed tab stays blank.** Tested. The tab keeps its title and
+      shows nothing. Chrome shows "Aw, Snap" with Reload, and "Page
+      unresponsive" with Wait / Close. Fix: `render-process-gone` and
+      `unresponsive` in `wireTab`. **S**
+- [ ] **2.4 No fallback from https to http.** Code. A typed address always
+      becomes `https://`. If the site only has http (`192.168.1.1`, old
+      sites) you get an error and must type `http://` yourself; Chrome
+      falls back. Names without a dot (`nas`, `router`) become searches.
+      **S**
+- [ ] **2.5 No third-party cookie setting.** Code. Chrome has one and blocks
+      them in Incognito. Terra's private tabs allow them. **M**
+- [ ] **2.6 No "Do Not Track" / Global Privacy Control.** Tested: both are
+      unset. Fix: a switch that adds the `Sec-GPC` header. **S**
+- [ ] **2.7 No secure DNS.** Code. Chrome looks names up over HTTPS when
+      your provider supports it. Fix: `app.configureHostResolver`, with a
+      setting. **S**
+- [ ] **2.8 Client certificates are picked without asking.** Code. There's
+      no `select-client-certificate` handler, so Electron sends the first
+      one. Chrome asks which. **S**
+- [ ] **2.9 Nothing shows that a site is using the camera, microphone or
+      screen.** Code. Chrome marks the tab and shows "Stop sharing". **M**
+- [ ] **2.10 Downloads from private tabs are outside Terra's list.** Code.
+      `initDownloads` is set up for the normal session only, so private
+      downloads always ask where to save and never show on the Downloads
+      page. **S**
+- [ ] **2.11 No question before a site downloads many files.** Code. **S**
+- [ ] **2.12 Clearing data is all or nothing.** Code. Chrome lets you pick
+      a time range and what to clear. **M**
+- [ ] **2.13 Fewer per-site switches.** Code. Missing next to Chrome:
+      JavaScript, images, pop-ups, sound, automatic downloads. **M**
+- [ ] **2.14 Passwords.** Code. No password generator, no leaked-password
+      check, no editing or export (only show, copy, delete, CSV import), no
+      Windows sign-in before showing a password, and forms inside frames
+      are never filled or saved. **M** each
+- [ ] **2.15 Passkeys.** Unchecked. The API is there, but the test PC
+      reported no Windows Hello, so it couldn't be tried. Test with a real
+      passkey and a security key. Terra has no place to see saved passkeys.
+- [ ] **2.16 No address or card autofill.** Code. **L**
+- [ ] **2.17 Engine fixes arrive only with a new Terra.** Chrome patches
+      its engine every week or two; Terra gets them when a release moves
+      to a newer castLabs Electron. Keep Electron current on every
+      release. **S**, ongoing
+
+## 3. Protected video (DRM)
+
+- [ ] **3.1 Netflix and similar services.** Tested: Widevine works at the
+      software level, as in Chrome. The build still isn't VMP-signed, which
+      some services demand. Needs the castLabs account sign-up (the
+      owner's step), then builds sign themselves (`forge.config.mts`).
+
+## 4. Extensions
+
+From the list of what `electron-chrome-extensions` supports (Code); each is
+worth a test with a real extension.
+
+- [ ] **4.1 Whole APIs that aren't supported:** `sidePanel`,
+      `declarativeNetRequest` (newer ad blockers), `identity` (sign-in
+      inside extensions), `nativeMessaging` (password managers talking to
+      their desktop app), `downloads`, `history`, `bookmarks`, `sessions`,
+      `tabGroups`, `debugger`, `offscreen`, `omnibox`. **L**, one at a time
+- [ ] **4.2 Extension keyboard shortcuts don't work** (`chrome.commands`).
+      **M**
+- [ ] **4.3 Missing pieces of supported APIs:** `tabs.captureVisibleTab`,
+      `tabs.move`, `tabs.duplicate`, `tabs.discard`,
+      `contextMenus.update`, `action.enable` / `disable`, notification
+      buttons. **M**
+- [ ] **4.4 Managing them.** Code. Settings can only remove an extension.
+      Chrome can also turn one off, open its options, allow it in
+      private windows, limit it to some sites, and load one from a folder.
+      **M**
+- [ ] **4.5 They don't run in private tabs or pop-up windows.** Code.
+
+## 5. Browser features Chrome has and Terra doesn't
+
+- [ ] **5.1 One window only.** Code. No New window (Ctrl+N), no moving a
+      tab to its own window, no Shift+click to open a link in a new
+      window. **L**
+- [ ] **5.2 One key per action, so Chrome's second keys do nothing.** Code.
+      Missing by default: Ctrl+R and Ctrl+Shift+R, Alt+Left / Alt+Right
+      (Back and Forward are on the mouse side buttons only), Ctrl+1 to
+      Ctrl+9, Ctrl+PgUp / PgDn, Alt+D / F6 / Ctrl+E, F3 / Ctrl+G,
+      Ctrl+Shift+I, Ctrl+Shift+Delete, Ctrl+N, Ctrl+Shift+W, Alt+Home,
+      Ctrl + numpad plus. Fix: several keys per action in `shared.ts`,
+      then add these. **M**
+- [ ] **5.3 Reopened and restored tabs lose their past.** Code. "Reopen
+      closed tab" and the tabs saved for the next start keep only the
+      address: no Back history, scroll position or typed text. Closed tabs
+      (25) are forgotten when Terra closes. **M**
+- [ ] **5.4 Address bar.** Code. Four fixed search engines: no custom ones
+      and no site search (`yt` + Tab). No "Paste and go". `chrome://`
+      pages (`chrome://gpu`, `chrome://version`) become a search. **M**
+- [ ] **5.5 No certificate viewer** for the open site. Code. **S**
+- [ ] **5.6 Printing uses the Windows dialog.** Code. Chrome has its own
+      preview with "Save as PDF". **M**
+- [ ] **5.7 No Translate.** Code. A translation service would send page
+      text out, so it must be opt-in. **L**
+- [ ] **5.8 No Cast, reading mode, Live Caption, caret browsing (F7), task
+      manager (Shift+Esc), tab search, or media controls in the toolbar.**
+      Code. **M** to **L** each
+- [ ] **5.9 Swipe to go back with a touchpad or touchscreen.** Unchecked.
+      Chrome has it on Windows; Electron doesn't. **M**
+- [ ] **5.10 Bookmarks.** Code. One level of folders (Chrome nests them),
+      and no import from or export to a bookmarks HTML file. **M**
+- [ ] **5.11 Importing from another browser** brings bookmarks and history
+      only: no passwords (CSV by hand), sign-ins, extensions or search
+      engines. Code. **M**
+- [ ] **5.12 Sites can't become link handlers or apps.** Tested / Code.
+      `registerProtocolHandler` does nothing (Gmail can't take `mailto:`
+      links), and there's no "Install app". **M**
+- [ ] **5.13 Right-click menu.** Code. Missing: Open link in new window,
+      Copy link to highlight, Copy video address, Copy video frame,
+      Reload frame, Emoji. **S** each
+- [ ] **5.14 Profiles and sync.** Code. Spaces share one set of cookies and
+      sign-ins; Chrome profiles are separate. Sync between devices is
+      **No** by Terra's rule that data stays on the computer; separate
+      sign-ins per space would be **L**.
+- [ ] **5.15 History** keeps the last 10,000 pages; Chrome keeps 90 days.
+      Code. **S**
+
+## 6. Checked and the same as Chrome (nothing to do)
+
+- Video and sound formats: H.264, HEVC, AV1, VP9, AAC, Opus, MP3 play;
+  AC-3 doesn't in either browser.
+- WebGL 2, WebGPU, service workers, the PDF viewer, WebTransport,
+  WebCodecs, gamepads, MIDI.
+- Downloads get Windows' "came from the internet" mark, so SmartScreen
+  still checks them. Pause, resume and retry work.
+- Screen sharing with a picker, HID devices, HTTP sign-in boxes, spell
+  check with suggestions, zoom per site, find on page, view source,
+  developer tools.
+- Every page runs sandboxed and isolated from Terra's own UI.
+
+## Suggested order
+
+1. The small ones that fix real sites: 1.2, 1.4, 1.7, 1.8, 1.11, 2.3.
+2. Permissions done properly: 1.1, 1.3, 1.10, 1.13.
+3. Getting to sites Chrome can open: 2.2, 2.4, 1.14, 1.15.
+4. Keys and tabs: 5.2, 5.3.
+5. Test the unchecked ones (1.6, 1.16, 1.17, 2.15, 5.9) before planning
+   them.
+6. The large ones, one at a time: 5.1, 4.1, 2.1.
