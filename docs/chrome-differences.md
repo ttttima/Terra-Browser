@@ -81,13 +81,14 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Electron has no push service on Windows. Fix: hide `PushManager` so
       sites don't offer it. **No** (real push), **S** (hiding)
       Done: PushManager and ServiceWorkerRegistration.pushManager are removed from pages; service workers still register (tested).
-- [ ] **1.13 Pop-up windows are bare.** Code, partly tested. Sign-in and
+- [x] **1.13 Pop-up windows are bare.** Code, partly tested. Sign-in and
       call windows open at a fixed 520x680 whatever size the site asked
       for, show no address, get no password filling, and every permission
       asked from them is denied (`if (!tab) return callback(false)`). A
       page that fails to load in one stays blank (tested). Fix: give them a
       small bar with the address, the asked size, and the question bar.
       **M**
+      Done: pop-ups open at the size the site asked for (kept on screen, placed below the question bar), their window title is "host - page title" (no address bar), questions from them (camera, microphone, screen, devices, HTTP sign-in) appear in the opener's tab marked "In a pop-up:", and a failed load shows Terra's error page. Tested size, title and a camera question + Allow; the failed-load page is not tested. Still missing: password filling in pop-ups.
 - [ ] **1.14 Sites are told only one language.** Tested. The
       `Accept-Language` header is `en-US`, while the page sees
       `en-US, pl`. Chrome sends the whole list. There's no language

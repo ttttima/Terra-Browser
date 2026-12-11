@@ -659,6 +659,15 @@ function pageOf(tab: Tab | null | undefined): WebContents | null {
   return contents && !contents.isDestroyed() ? contents : null;
 }
 
+/** The tab that opened each pop-up window (questions are asked there). */
+const popupOpeners = new WeakMap<WebContents, Tab>();
+
+/** The tab a page belongs to: its own, or the one that opened its pop-up. */
+function tabOwning(contents: WebContents | null | undefined): Tab | undefined {
+  if (!contents) return undefined;
+  return tabs.find((t) => pageOf(t) === contents) ?? popupOpeners.get(contents);
+}
+
 function activeContents(): WebContents | null {
   return pageOf(activeTab());
 }
@@ -2169,7 +2178,7 @@ function wireTab(tab: Tab) {
     if (handleShortcut(input)) event.preventDefault();
   });
 
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  contents.setWindowOpenHandler(({ url, disposition, features }) => {
     if (!isWebUrl(url)) {
       openOutsideLink(tab, url);
       return { action: 'deny' };
@@ -2194,8 +2203,7 @@ function wireTab(tab: Tab) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
+          ...popupBounds(features),
           parent: window,
           autoHideMenuBar: true,
           backgroundColor: '#ffffff',
@@ -2217,7 +2225,7 @@ function wireTab(tab: Tab) {
     });
     return { action: 'deny' };
   });
-  contents.on('did-create-window', setUpPopup);
+  contents.on('did-create-window', (popup) => setUpPopup(popup, tab));
 
   // A page asking "Leave site?" (unsaved changes): Electron shows nothing
   // by itself and keeps the page, so ask here. Closing the tab is not asked.
@@ -2386,16 +2394,78 @@ function blockPopup(tab: Tab, url: string) {
   });
 }
 
+/**
+ * Size and place of a pop-up: what the site asked for in window.open's
+ * features ("width=400,height=300,left=100"), kept inside the screen. The
+ * default is 520x680 in the middle of Terra's window, below the question
+ * bar so its questions stay visible.
+ */
+function popupBounds(features: string) {
+  const asked = (name: string) => {
+    const match = new RegExp(`(?:^|,)\\s*${name}\\s*=\\s*(-?\\d+)`, 'i').exec(
+      features,
+    );
+    return match ? Number(match[1]) : null;
+  };
+  const parent = window && !window.isDestroyed() ? window.getBounds() : null;
+  const area = screen.getDisplayMatching(
+    parent ?? screen.getPrimaryDisplay().bounds,
+  ).workArea;
+  const clamp = (value: number, min: number, max: number) =>
+    Math.max(min, Math.min(max, value));
+  const width = clamp(asked('width') ?? 520, 240, area.width);
+  const height = clamp(asked('height') ?? 680, 240, area.height);
+  const left = asked('left');
+  const top = asked('top');
+  const around = parent ?? area;
+  const x = left ?? Math.round(around.x + (around.width - width) / 2);
+  const y =
+    top ??
+    Math.max(
+      around.y + (parent ? 120 : 0),
+      Math.round(around.y + (around.height - height) / 2),
+    );
+  return {
+    width,
+    height,
+    x: clamp(x, area.x, area.x + area.width - width),
+    y: clamp(y, area.y, area.y + area.height - height),
+  };
+}
+
 /** Popup windows (e.g. "Sign in with Google") opened by websites. */
-function setUpPopup(popup: BrowserWindow) {
+function setUpPopup(popup: BrowserWindow, opener: Tab) {
   popup.setMenuBarVisibility(false);
-  popup.webContents.setWindowOpenHandler(({ url }) => {
+  const contents = popup.webContents;
+  popupOpeners.set(contents, opener);
+  contents.setWindowOpenHandler(({ url }) => {
     if (isWebUrl(url)) createTab(url);
     return { action: 'deny' };
   });
-  popup.webContents.on('will-navigate', (event, url) => {
+  contents.on('will-navigate', (event, url) => {
     if (!isWebUrl(url)) event.preventDefault();
   });
+  // The pop-up has no address bar: its title says which site it is.
+  const retitle = (title: string) => {
+    if (popup.isDestroyed()) return;
+    const host = hostLabel(originOf(contents.getURL()));
+    popup.setTitle(host && title ? `${host} - ${title}` : host || title);
+  };
+  contents.on('page-title-updated', (event, title) => {
+    event.preventDefault();
+    retitle(title);
+  });
+  contents.on('did-navigate', () => retitle(contents.getTitle()));
+  // A page that doesn't load shows the same page a tab does.
+  contents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return;
+      contents
+        .loadURL(errorPage(validatedURL, errorDescription, null))
+        .catch(() => {});
+    },
+  );
 }
 
 // ---------------------------------------------------------------- actions
@@ -3032,13 +3102,15 @@ function setUpSession(ses: Session, isPrivate: boolean) {
     const decisions = names.map((n) => decisionFor(isPrivate, origin, n));
     if (decisions.every((d) => d === 'allow')) return callback(true);
     if (decisions.some((d) => d === 'block')) return callback(false);
-    const tab = tabs.find((t) => pageOf(t) === contents);
+    const tab = tabOwning(contents);
     if (!tab) return callback(false);
     const what = names.map((n) => PERMISSION_PHRASES[n] ?? n).join(' and ');
+    const fromPopup = !!contents && contents !== pageOf(tab);
+    if (fromPopup && tab.id !== activeTabId) activateTab(tab.id);
     void ask({
       kind: `permission:${names.join('+')}`,
       tabId: tab.id,
-      text: `${hostLabel(origin)} wants to ${what}`,
+      text: `${fromPopup ? 'In a pop-up: ' : ''}${hostLabel(origin)} wants to ${what}`,
       actions: [
         { id: 'allow', label: 'Allow' },
         { id: 'block', label: 'Block' },
@@ -3080,9 +3152,12 @@ function setUpSession(ses: Session, isPrivate: boolean) {
       const contents = request.frame
         ? allWebContents.fromFrame(request.frame)
         : null;
-      const tab = tabs.find((t) => pageOf(t) === contents);
+      const tab = tabOwning(contents);
       const origin = originOf(request.frame?.url ?? '');
       if (!tab || !origin) return callback({});
+      if (contents && contents !== pageOf(tab) && tab.id !== activeTabId) {
+        activateTab(tab.id);
+      }
       if (decisionFor(isPrivate, origin, 'display-capture') === 'block') {
         return callback({});
       }
@@ -3122,7 +3197,7 @@ function setUpSession(ses: Session, isPrivate: boolean) {
   setUpDevices(ses, isPrivate, {
     tabOf: (frame) => {
       const contents = allWebContents.fromFrame(frame);
-      return tabs.find((t) => pageOf(t) === contents)?.id ?? null;
+      return tabOwning(contents)?.id ?? null;
     },
     ask,
     update: updateNotice,
@@ -4323,7 +4398,7 @@ app.whenReady().then(() => {
   // Sites that ask for a username and password in a browser box.
   app.on('login', (event, contents, _details, authInfo, callback) => {
     event.preventDefault();
-    const tab = tabs.find((t) => pageOf(t) === contents);
+    const tab = tabOwning(contents);
     void ask({
       kind: 'http-login',
       tabId: tab?.id ?? null,
