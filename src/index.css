@@ -229,6 +229,7 @@ body.sidebar-sliding .label {
 
 body.sidebar-sliding .tab .tab-close,
 body.sidebar-sliding .tab .tab-audio,
+body.sidebar-sliding .tab .tab-capture,
 body.sidebar-sliding .tab .tab-refresh,
 body.sidebar-sliding .tab .tab-split {
   display: none;
@@ -2081,6 +2082,32 @@ body.settings-open #notice-bar {
   color: var(--text-strong);
 }
 
+/* Camera, microphone or screen in use: icons in the accent color. */
+.tab-capture {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-sm);
+  color: var(--accent);
+}
+
+.tab-capture[hidden] {
+  display: none;
+}
+
+body.sidebar-collapsed .tab-capture {
+  display: none;
+}
+
+/* Clear browsing data: the options open under its row. */
+#clear-panel[hidden] {
+  display: none;
+}
+
+.clear-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
 /* Pinned tabs stay at the top and can't be closed by accident. */
 .tab.pinned .tab-close {
   display: none;
@@ -2310,6 +2337,12 @@ body.sidebar-collapsed .tab-split {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+/* Pick a switch for the site: JavaScript, images, pop-ups... */
+.site-add {
+  align-self: flex-start;
+  margin-top: var(--space-1);
 }
 
 /* One permission: "Camera · Allowed", click the x to forget it. */

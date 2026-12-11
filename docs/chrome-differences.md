@@ -146,6 +146,7 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Done: private IP addresses and plain names with a port or path go to http://; an address typed without a scheme that fails to connect over https (connection, SSL or timeout errors, not certificate errors) is tried once as http. Tested with an IP that only has http. Plain names with no dot, port or path are still searches.
 - [ ] **2.5 No third-party cookie setting.** Code. Chrome has one and blocks
       them in Incognito. Terra's private tabs allow them. **M**
+      Partly done: Privacy switch "Block third-party cookies" uses Chromium's switch (test-third-party-cookie-phaseout, read at start, so it applies after a restart; tested: a frame on 127.0.0.1 inside a localhost page sent and read no cookies, first-party cookies still work). Private tabs always strip the Cookie header and Set-Cookie of embedded sites, but a cookie an embedded frame writes with document.cookie in a private tab can still be read by that frame.
 - [x] **2.6 No "Do Not Track" / Global Privacy Control.** Tested: both are
       unset. Fix: a switch that adds the `Sec-GPC` header. **S**
       Done: Privacy switch "Ask sites not to sell or share your data": adds Sec-GPC: 1 to requests and sets navigator.globalPrivacyControl (tested).
@@ -157,8 +158,9 @@ days), **No** (not possible in Electron, or against Terra's rules).
       no `select-client-certificate` handler, so Electron sends the first
       one. Chrome asks which. **S**
       Partly done: select-client-certificate now asks which certificate to use (Use / Cancel). Not tested: no client certificate site was available.
-- [ ] **2.9 Nothing shows that a site is using the camera, microphone or
+- [x] **2.9 Nothing shows that a site is using the camera, microphone or
       screen.** Code. Chrome marks the tab and shows "Stop sharing". **M**
+      Done: tabs show camera, microphone and screen icons while the page uses them (page script follows getUserMedia and getDisplayMedia tracks); screen sharing also shows "<site> is sharing your screen" with Stop sharing, which ends the tracks. Tested with a camera and microphone page and a screen page; icons clear on stop and on navigation.
 - [x] **2.10 Downloads from private tabs are outside Terra's list.** Code.
       `initDownloads` is set up for the normal session only, so private
       downloads always ask where to save and never show on the Downloads
@@ -166,10 +168,12 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Done: downloads from private tabs are now listed on the Downloads page while Terra runs and follow the normal save rules; they are never written to downloads.json and leave the list when the last private tab closes (files stay). Tested: listed, not saved, removed on close.
 - [x] **2.11 No question before a site downloads many files.** Code. **S**
       Done: a second download from one page within 5 s with no click in between is paused and asks Allow / Block once per site (saved as Download several files on the Privacy page). Tested with slow files: held at 200 KB, Block cancelled them, Allow finished them. The first file always goes through.
-- [ ] **2.12 Clearing data is all or nothing.** Code. Chrome lets you pick
+- [x] **2.12 Clearing data is all or nothing.** Code. Chrome lets you pick
       a time range and what to clear. **M**
-- [ ] **2.13 Fewer per-site switches.** Code. Missing next to Chrome:
+      Done: Settings, Features: Clear data opens options: time range (last hour, 24 hours, 7 days, all time) and history, cookies and site data, cached files, download list. History and the download list honor the range (tested: last hour removed 67 of 85 entries); cookies and cache are always cleared completely and the dialog says so.
+- [x] **2.13 Fewer per-site switches.** Code. Missing next to Chrome:
       JavaScript, images, pop-ups, sound, automatic downloads. **M**
+      Done: site menu (address bar button) has Site settings with Default / Allow / Block for JavaScript, images, pop-ups, sound and automatic downloads; the Privacy page has a Change dropdown on every site and shows them as chips. JavaScript and images use a Content-Security-Policy added to that site's pages (not webPreferences, which can't change after a tab is made), applied on the next load (the tab reloads); sound mutes the tab; pop-ups Block also stops clicked pop-ups. Tested: JS, images, sound, pop-ups. The native site menu itself opened without errors but its radio items were not clicked.
 - [ ] **2.14 Passwords.** Code. No password generator, no leaked-password
       check, no editing or export (only show, copy, delete, CSV import), no
       Windows sign-in before showing a password, and forms inside frames

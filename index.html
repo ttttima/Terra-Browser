@@ -788,12 +788,71 @@
                 <div class="setting-row">
                   <span>
                     <strong>Clear browsing data</strong>
-                    <small
-                      >Signs you out of websites and deletes cookies, cache and
-                      history</small
-                    >
+                    <small>Choose what to delete and how far back</small>
                   </span>
-                  <button id="clear-data" class="danger">Clear data</button>
+                  <button id="clear-data" class="button">Clear data…</button>
+                </div>
+                <div id="clear-panel" hidden>
+                  <label class="setting-row">
+                    <span><strong>Time range</strong></span>
+                    <select id="clear-range">
+                      <option value="hour">Last hour</option>
+                      <option value="day">Last 24 hours</option>
+                      <option value="week">Last 7 days</option>
+                      <option value="all" selected>All time</option>
+                    </select>
+                  </label>
+                  <label class="setting-row">
+                    <span><strong>Browsing history</strong></span>
+                    <input
+                      id="clear-history"
+                      type="checkbox"
+                      class="switch"
+                      checked
+                    />
+                  </label>
+                  <label class="setting-row">
+                    <span>
+                      <strong>Cookies and site data</strong>
+                      <small
+                        >Always all of it, whatever the time range. Signs you
+                        out of websites</small
+                      >
+                    </span>
+                    <input
+                      id="clear-cookies"
+                      type="checkbox"
+                      class="switch"
+                      checked
+                    />
+                  </label>
+                  <label class="setting-row">
+                    <span>
+                      <strong>Cached files</strong>
+                      <small>Always all of it, whatever the time range</small>
+                    </span>
+                    <input
+                      id="clear-cache"
+                      type="checkbox"
+                      class="switch"
+                      checked
+                    />
+                  </label>
+                  <label class="setting-row">
+                    <span><strong>Download list</strong></span>
+                    <input
+                      id="clear-downloads"
+                      type="checkbox"
+                      class="switch"
+                    />
+                  </label>
+                  <div class="setting-row">
+                    <span></span>
+                    <div class="clear-buttons">
+                      <button id="clear-cancel" class="button">Cancel</button>
+                      <button id="clear-go" class="danger">Clear data</button>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="settings-card list-card">
@@ -890,6 +949,21 @@
                   </span>
                   <input
                     id="setting-block-ads"
+                    type="checkbox"
+                    class="switch"
+                  />
+                </label>
+                <label class="setting-row">
+                  <span>
+                    <strong>Block third-party cookies</strong>
+                    <small
+                      >Sites inside other sites can't use cookies. Starts
+                      working the next time Terra starts. Private tabs always
+                      block them</small
+                    >
+                  </span>
+                  <input
+                    id="setting-third-party-cookies"
                     type="checkbox"
                     class="switch"
                   />

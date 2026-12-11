@@ -113,8 +113,67 @@ function pageFixes(
   permissionStates: () => Record<string, string>,
   showDialog: (kind: string, message: string, initial: string) => unknown,
   flags: { gpc: boolean; languages: string[] },
+  reportCapture: (kinds: string) => void,
 ) {
   const w = window as unknown as Record<string, unknown>;
+
+  // Which of camera, microphone and screen the page is using, so Terra can
+  // mark the tab and offer to stop sharing.
+  const live = new Map<MediaStreamTrack, string>();
+  const publish = () => {
+    const on = new Set(live.values());
+    reportCapture(
+      ['camera', 'microphone', 'screen'].filter((k) => on.has(k)).join(','),
+    );
+  };
+  const trackStop = MediaStreamTrack.prototype.stop;
+  const watch = (stream: MediaStream, display: boolean) => {
+    for (const track of stream.getTracks()) {
+      live.set(
+        track,
+        display ? 'screen' : track.kind === 'audio' ? 'microphone' : 'camera',
+      );
+      track.addEventListener('ended', () => {
+        live.delete(track);
+        publish();
+      });
+    }
+    publish();
+  };
+  MediaStreamTrack.prototype.stop = new Proxy(trackStop, {
+    apply(target, thisArg, args) {
+      const result = Reflect.apply(target, thisArg, args);
+      if (live.delete(thisArg)) publish();
+      return result;
+    },
+  });
+  for (const [name, display] of [
+    ['getUserMedia', false],
+    ['getDisplayMedia', true],
+  ] as const) {
+    const original = MediaDevices.prototype[name];
+    if (!original) continue;
+    MediaDevices.prototype[name] = new Proxy(original, {
+      apply(target, thisArg, args) {
+        return Reflect.apply(target, thisArg, args).then(
+          (stream: MediaStream) => {
+            watch(stream, display);
+            return stream;
+          },
+        );
+      },
+    });
+  }
+  // "Stop sharing" in Terra's question bar.
+  Object.defineProperty(w, Symbol.for('terra.stopCapture'), {
+    configurable: true,
+    value: () => {
+      for (const track of [...live.keys()]) {
+        Reflect.apply(trackStop, track, []);
+        track.dispatchEvent(new Event('ended'));
+      }
+    },
+  });
   // No payment sheet in Electron: sites show their own card form.
   delete w.PaymentRequest;
   // No push service: sites that offer notifications while closed would
@@ -256,6 +315,7 @@ if (/^https?:$/.test(location.protocol)) {
         (kind: string, message: string, initial: string) =>
           ipcRenderer.sendSync('terra:dialog', kind, message, initial),
         ipcRenderer.sendSync('terra:page-flags'),
+        (kinds: string) => ipcRenderer.send('terra:capture', kinds),
       ],
     });
   } catch {
@@ -280,6 +340,22 @@ window.addEventListener(
 );
 
 // The setting was switched while the page is open.
+// "Stop sharing" was pressed in Terra's question bar.
+ipcRenderer.on('terra:stop-capture', () => {
+  try {
+    contextBridge.executeInMainWorld({
+      func: () => {
+        const stop = (window as unknown as Record<symbol, unknown>)[
+          Symbol.for('terra.stopCapture')
+        ];
+        if (typeof stop === 'function') stop();
+      },
+    });
+  } catch {
+    // The page is gone.
+  }
+});
+
 ipcRenderer.on('browser:force-dark', (_event, on: unknown) =>
   setForceDark(on === true),
 );

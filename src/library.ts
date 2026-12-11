@@ -160,6 +160,12 @@ export function deleteHistoryEntry(id: string) {
   onHistoryChange();
 }
 
+/** Forgets the visits from `since` (ms since 1970) until now. */
+export function clearHistorySince(since: number) {
+  history = history.filter((e) => e.time < since);
+  onHistoryChange();
+}
+
 export function clearHistory() {
   history = [];
   onHistoryChange();
@@ -400,6 +406,14 @@ export function forgetPrivateDownloads() {
 }
 
 /** Removes finished entries from the list (files stay on disk). */
+/** Clears the finished downloads started at or after `since` from the list. */
+export function clearDownloadsSince(since: number) {
+  downloads = downloads.filter(
+    (d) => ACTIVE.includes(d.info.state) || d.info.started < since,
+  );
+  onDownloadsChange(true);
+}
+
 export function clearDownloads() {
   downloads = downloads.filter((d) => ACTIVE.includes(d.info.state));
   onDownloadsChange(true);

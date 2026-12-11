@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { injectBrowserAction } from 'electron-chrome-extensions/browser-action';
 import type {
   BrowserState,
+  ClearOptions,
   DefaultBrowserState,
   DownloadAction,
   DownloadInfo,
@@ -61,8 +62,8 @@ contextBridge.exposeInMainWorld('browser', {
     ipcRenderer.send('browser:set-settings-open', open),
   updateSettings: (changes: Partial<Settings>) =>
     ipcRenderer.send('browser:update-settings', changes),
-  clearBrowsingData: (): Promise<boolean> =>
-    ipcRenderer.invoke('browser:clear-data'),
+  clearBrowsingData: (options: ClearOptions): Promise<boolean> =>
+    ipcRenderer.invoke('browser:clear-data', options),
   getDefaultBrowser: (): Promise<DefaultBrowserState> =>
     ipcRenderer.invoke('browser:default-browser-get'),
   makeDefaultBrowser: () => ipcRenderer.send('browser:default-browser-set'),

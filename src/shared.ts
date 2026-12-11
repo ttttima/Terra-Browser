@@ -37,6 +37,8 @@ export interface TabInfo {
   autoRefresh: boolean;
   /** Not loaded (asleep, or restored and not opened yet): uses no memory. */
   asleep: boolean;
+  /** What the page is using right now: camera, microphone, screen. */
+  capturing: ('camera' | 'microphone' | 'screen')[];
 }
 
 /** A set of tabs of its own (Spaces). Only the open space's tabs show. */
@@ -282,6 +284,25 @@ export function bindingLabel(binding: string) {
     .replace('ArrowDown', '↓');
 }
 
+/** What "Clear browsing data" deletes, and how far back (history, downloads). */
+export interface ClearOptions {
+  range: 'hour' | 'day' | 'week' | 'all';
+  history: boolean;
+  /** Cookies and site data: always all of it. */
+  cookies: boolean;
+  /** Cached files: always all of it. */
+  cache: boolean;
+  downloads: boolean;
+}
+
+/** How long ago each range of "Clear browsing data" starts, in ms. */
+export const CLEAR_RANGES: Record<ClearOptions['range'], number> = {
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 604_800_000,
+  all: Infinity,
+};
+
 // ---------------------------------------------------------------- library
 
 export interface HistoryEntry {
@@ -428,6 +449,9 @@ export const PERMISSION_LABELS: Record<string, string> = {
   openExternal: 'Open other apps',
   popups: 'Open pop-ups',
   'automatic-downloads': 'Download several files',
+  javascript: 'Run JavaScript',
+  images: 'Show images',
+  sound: 'Play sound',
 };
 
 // ---------------------------------------------------------------- toolbar
@@ -615,6 +639,8 @@ export interface Settings {
   offerPasswords: boolean;
   /** Fill in the saved login by itself when a site has only one. */
   autofillPasswords: boolean;
+  /** Sites embedded in other sites can't use cookies (applies on restart). */
+  blockThirdPartyCookies: boolean;
   /** Ask sites not to sell or share your data (Sec-GPC header). */
   sendGpc: boolean;
   /** Look site names up over an encrypted connection when possible. */
@@ -672,6 +698,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startup: 'restore',
   searchSuggestions: false,
   blockAds: true,
+  blockThirdPartyCookies: false,
   sendGpc: false,
   secureDns: true,
   languages: '',

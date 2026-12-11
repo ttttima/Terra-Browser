@@ -33,12 +33,22 @@ export function pageShown(page: PanelPage) {
   if (page === 'passwords') void loadLogins();
 }
 
+/** What the Privacy page lets you switch for a site. */
+const SITE_SWITCHES = [
+  'javascript',
+  'images',
+  'popups',
+  'sound',
+  'automatic-downloads',
+];
+
 // ---------------------------------------------------------------- settings
 
 const startup = $<HTMLSelectElement>('#setting-startup');
 const suggestions = $<HTMLInputElement>('#setting-search-suggestions');
 const suggestionsText = $<HTMLElement>('#search-suggestions-text');
 const blockAds = $<HTMLInputElement>('#setting-block-ads');
+const thirdPartyCookies = $<HTMLInputElement>('#setting-third-party-cookies');
 const gpc = $<HTMLInputElement>('#setting-gpc');
 const secureDns = $<HTMLInputElement>('#setting-secure-dns');
 const offerPasswords = $<HTMLInputElement>('#setting-offer-passwords');
@@ -51,6 +61,7 @@ window.browser.onSettingsChanged((settings: Settings) => {
   suggestions.checked = settings.searchSuggestions;
   suggestionsText.textContent = `Sends what you type in the address bar to ${SEARCH_ENGINES[settings.searchEngine].name}`;
   blockAds.checked = settings.blockAds;
+  thirdPartyCookies.checked = settings.blockThirdPartyCookies;
   gpc.checked = settings.sendGpc;
   secureDns.checked = settings.secureDns;
   offerPasswords.checked = settings.offerPasswords;
@@ -70,6 +81,9 @@ suggestions.addEventListener('change', () =>
 );
 blockAds.addEventListener('change', () =>
   update({ blockAds: blockAds.checked }),
+);
+thirdPartyCookies.addEventListener('change', () =>
+  update({ blockThirdPartyCookies: thirdPartyCookies.checked }),
 );
 gpc.addEventListener('change', () => update({ sendGpc: gpc.checked }));
 secureDns.addEventListener('change', () =>
@@ -210,7 +224,28 @@ async function loadSites() {
           ),
         );
       }
-      text.append(title, chips);
+      const more = document.createElement('select');
+      more.className = 'site-add';
+      more.ariaLabel = `Change what ${hostOf(site.origin)} may do`;
+      more.append(new Option('Change…', ''));
+      for (const name of SITE_SWITCHES) {
+        for (const decision of ['allow', 'block'] as const) {
+          more.append(
+            new Option(
+              `${decision === 'allow' ? 'Allow' : 'Block'}: ${PERMISSION_LABELS[name]}`,
+              `${name}:${decision}`,
+            ),
+          );
+        }
+      }
+      more.addEventListener('change', () => {
+        const [name, decision] = more.value.split(':');
+        if (name) {
+          terra.send('terra:site-permission', site.origin, name, decision);
+        }
+        more.value = '';
+      });
+      text.append(title, chips, more);
       row.append(
         letterBadge(hostOf(site.origin)),
         text,

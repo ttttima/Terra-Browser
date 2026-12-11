@@ -100,7 +100,9 @@ import {
 import { copyNyaData, removeNyaApp } from './from-nya';
 import {
   clearDownloads,
+  clearDownloadsSince,
   clearHistory,
+  clearHistorySince,
   deleteHistoryEntry,
   deleteHistoryUrl,
   downloadAction,
@@ -145,7 +147,9 @@ import {
   shownKey,
   keyCombo,
   type ActionId,
+  CLEAR_RANGES,
   type Bindings,
+  type ClearOptions,
   type CustomBinding,
   type DefaultBrowserState,
   type GoogleAccount,
@@ -194,6 +198,25 @@ app.userAgentFallback = app.userAgentFallback
 // FedCM is off: Electron has no browser UI for it, so "Sign in with Google"
 // prompts would wait forever; sites fall back to their normal sign-in window.
 app.commandLine.appendSwitch('disable-features', 'FedCm');
+
+// "Block third-party cookies" (Settings, Privacy): Chromium's switch for it
+// is read once at start, so the saved setting is checked here, before the
+// app is ready, and a change applies the next time Terra starts.
+try {
+  const early = JSON.parse(
+    fs
+      .readFileSync(
+        path.join(app.getPath('userData'), 'settings.json'),
+        'utf-8',
+      )
+      .replace(/^\uFEFF/, ''),
+  );
+  if (early?.blockThirdPartyCookies === true) {
+    app.commandLine.appendSwitch('test-third-party-cookie-phaseout');
+  }
+} catch {
+  // No settings yet: cookies work as usual.
+}
 
 // Must match --control-lg, --sidebar-width and --sidebar-collapsed in
 // index.css (see the design rules in CLAUDE.md).
@@ -264,6 +287,10 @@ interface Tab {
   lastInput: number;
   /** Pop-ups the page tried to open without a click, waiting for an answer. */
   blockedPopups: string[];
+  /** Muted by the site's "Play sound" setting (not by the user). */
+  mutedBySite: boolean;
+  /** Camera, microphone and screen the page is using right now. */
+  capturing: ('camera' | 'microphone' | 'screen')[];
   /** When its last download started, and the ones waiting for an answer. */
   lastDownload: number;
   burstWaiting: ((allowed: boolean) => void)[];
@@ -461,6 +488,7 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     startup: value.startup === 'newTab' ? 'newTab' : 'restore',
     searchSuggestions: value.searchSuggestions === true,
     blockAds: value.blockAds !== false,
+    blockThirdPartyCookies: value.blockThirdPartyCookies === true,
     sendGpc: value.sendGpc === true,
     secureDns: value.secureDns !== false,
     languages: cleanLanguages(value.languages),
@@ -941,6 +969,7 @@ function sendTabs() {
         isNewTab: tab.isNewTab,
         pinned: tab.pinned,
         audible: tab.audible,
+        capturing: tab.capturing,
         muted: pageOf(tab)?.isAudioMuted() ?? false,
         autoRefresh: tab.autoRefresh,
         isPrivate: tab.isPrivate,
@@ -987,6 +1016,33 @@ function historyOf(tab: Tab, url: string): SavedHistory | null {
       .map((e) => ({ url: e.url, title: e.title.slice(0, 200) })),
     index: at - start,
   };
+}
+
+/** The page's camera, microphone and screen use changed: mark the tab. */
+function setCapturing(tab: Tab, now: Tab['capturing']) {
+  const sharedScreen = tab.capturing.includes('screen');
+  tab.capturing = now;
+  sendTabs();
+  const sharing = now.includes('screen');
+  if (sharing && !sharedScreen) {
+    const origin = originOf(shownUrl(tab));
+    void ask({
+      kind: 'screen-sharing',
+      tabId: tab.id,
+      text: `${origin ? hostLabel(origin) : 'This page'} is sharing your screen`,
+      actions: [{ id: 'stop', label: 'Stop sharing' }],
+    }).then((response) => {
+      if (response.action === 'stop') {
+        pageOf(tab)?.send('terra:stop-capture');
+      }
+    });
+  } else if (!sharing && sharedScreen) {
+    for (const notice of notices.filter(
+      (n) => n.kind === 'screen-sharing' && n.tabId === tab.id,
+    )) {
+      answerNotice(notice.id, NO_ANSWER);
+    }
+  }
 }
 
 /** Remembers the open tabs (not private ones) for the next start. */
@@ -1557,7 +1613,7 @@ function withChromeBrand(list: string, full: boolean) {
  * have): the brand list says "Google Chrome" like Chrome's own (sites
  * refuse browsers they don't know), and "Sec-GPC" when asked for.
  */
-function signInHeaders(ses: Session) {
+function signInHeaders(ses: Session, isPrivate: boolean) {
   ses.webRequest.onBeforeSendHeaders(
     { urls: ['http://*/*', 'https://*/*'] },
     (details, callback) => {
@@ -1577,7 +1633,99 @@ function signInHeaders(ses: Session) {
         headers['Sec-GPC'] = '1';
         changed = true;
       }
+      // Private tabs never send cookies to a site embedded in another one.
+      if (isPrivate && isThirdParty(details)) {
+        for (const name of Object.keys(headers)) {
+          if (name.toLowerCase() === 'cookie') delete headers[name];
+        }
+        changed = true;
+      }
       callback(changed ? { requestHeaders: headers } : {});
+    },
+  );
+}
+
+/**
+ * The site of a host: its last two labels, or three under a two-letter
+ * country domain with a short second level (example.co.uk).
+ */
+function siteOf(host: string) {
+  if (/^[\d.]+$|:/.test(host)) return host;
+  const labels = host.split('.');
+  const take =
+    labels.length > 2 &&
+    labels[labels.length - 1].length === 2 &&
+    labels[labels.length - 2].length <= 3
+      ? 3
+      : 2;
+  return labels.slice(-take).join('.');
+}
+
+/** Whether a request belongs to a site other than the page it is part of. */
+function isThirdParty(details: {
+  url: string;
+  resourceType: string;
+  webContents?: WebContents;
+}) {
+  if (details.resourceType === 'mainFrame') return false;
+  try {
+    const top = details.webContents?.getURL();
+    if (!top || !/^https?:/i.test(top)) return false;
+    return (
+      siteOf(new URL(details.url).hostname) !== siteOf(new URL(top).hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Adds a Content-Security-Policy to a response (next to any it has). */
+function addPolicy(headers: Record<string, string[]>, policy: string) {
+  const name =
+    Object.keys(headers).find(
+      (n) => n.toLowerCase() === 'content-security-policy',
+    ) ?? 'Content-Security-Policy';
+  headers[name] = [...(headers[name] ?? []), policy];
+}
+
+/**
+ * What the sessions do to every response: a site the user blocked
+ * JavaScript or images for gets a policy that forbids them (it applies from
+ * the next load), and private tabs drop cookies a site embedded in another
+ * one tries to set.
+ */
+function setUpResponseHeaders(ses: Session, isPrivate: boolean) {
+  ses.webRequest.onHeadersReceived(
+    { urls: ['http://*/*', 'https://*/*'] },
+    (details, callback) => {
+      const headers = details.responseHeaders;
+      if (!headers) return callback({});
+      let changed = false;
+      if (isPrivate && isThirdParty(details)) {
+        for (const name of Object.keys(headers)) {
+          if (name.toLowerCase() === 'set-cookie') {
+            delete headers[name];
+            changed = true;
+          }
+        }
+      }
+      if (
+        details.resourceType === 'mainFrame' ||
+        details.resourceType === 'subFrame'
+      ) {
+        const origin = originOf(details.url);
+        const blocks = (name: string) =>
+          decisionFor(isPrivate, origin, name) === 'block';
+        if (blocks('javascript')) {
+          addPolicy(headers, "script-src 'none'");
+          changed = true;
+        }
+        if (blocks('images')) {
+          addPolicy(headers, "img-src 'none'");
+          changed = true;
+        }
+      }
+      callback(changed ? { responseHeaders: headers } : {});
     },
   );
 }
@@ -1661,12 +1809,21 @@ function watchGoogleSignIn() {
   });
 }
 
-async function clearBrowsingData() {
-  await session.defaultSession.clearStorageData();
-  await session.defaultSession.clearCache();
-  closedTabs = [];
-  persistSession();
-  clearHistory();
+async function clearBrowsingData(options: ClearOptions) {
+  const since =
+    options.range === 'all' ? 0 : Date.now() - CLEAR_RANGES[options.range];
+  if (options.cookies) await session.defaultSession.clearStorageData();
+  if (options.cache) await session.defaultSession.clearCache();
+  if (options.history) {
+    if (since === 0) clearHistory();
+    else clearHistorySince(since);
+    closedTabs = [];
+    persistSession();
+  }
+  if (options.downloads) {
+    if (since === 0) clearDownloads();
+    else clearDownloadsSince(since);
+  }
 }
 
 /** A tab's web page, not placed or shown yet. */
@@ -1837,6 +1994,8 @@ function createTab(
     lastShown: Date.now(),
     lastInput: 0,
     blockedPopups: [],
+    mutedBySite: false,
+    capturing: [],
     lastDownload: 0,
     burstWaiting: [],
     httpFallback: null,
@@ -1960,6 +2119,42 @@ function togglePin(id: number) {
   list.splice(pinnedCount, 0, tab);
   setSpaceOrder(tab.spaceId, list);
   sendTabs();
+}
+
+/** "Play sound: Block" for a site mutes its tab; changing it undoes that. */
+function applySiteSound(tab: Tab) {
+  const contents = pageOf(tab);
+  if (!contents || contents.isDestroyed()) return;
+  const blocked =
+    decisionFor(tab.isPrivate, originOf(contents.getURL()), 'sound') ===
+    'block';
+  if (blocked && !contents.isAudioMuted()) {
+    contents.setAudioMuted(true);
+    tab.mutedBySite = true;
+    sendTabs();
+  } else if (!blocked && tab.mutedBySite) {
+    contents.setAudioMuted(false);
+    tab.mutedBySite = false;
+    sendTabs();
+  }
+}
+
+/** Sets (or, with null, clears) what a site may do; some need a reload. */
+function setSiteDecision(
+  tab: Tab,
+  origin: string,
+  name: string,
+  decision: PermissionDecision | null,
+) {
+  if (decision) {
+    rememberDecision(tab.isPrivate, origin, name, decision);
+  } else if (tab.isPrivate) {
+    privateDecisions.delete(`${origin} ${name}`);
+  } else {
+    resetSite(origin, name);
+  }
+  if (name === 'sound') applySiteSound(tab);
+  if (name === 'javascript' || name === 'images') pageOf(tab)?.reload();
 }
 
 function toggleMute(id: number) {
@@ -2319,6 +2514,7 @@ function wireTab(tab: Tab) {
 
   // Each site opens at the zoom it had last time.
   contents.on('did-navigate', (_event, url) => applySiteZoom(tab, url));
+  contents.on('did-navigate', () => applySiteSound(tab));
 
   // History: every page you go to, including in-page navigation on sites
   // like YouTube that change the address without reloading.
@@ -2353,6 +2549,7 @@ function wireTab(tab: Tab) {
     dropNotices(tab.id, true);
     if (isWebUrl(details.url)) tab.certError = false;
     tab.blockedPopups = [];
+    if (tab.capturing.length) setCapturing(tab, []);
     tab.dialogCount = 0;
     tab.dialogsBlocked = false;
     if (!details.url.startsWith('data:')) tab.failedUrl = null;
@@ -2445,6 +2642,12 @@ function wireTab(tab: Tab) {
     // Pop-up blocker: a page may open a tab or window only just after the
     // user clicked or pressed a key in it (a Ctrl+click or middle click is
     // the user's own doing). Others wait for "Always allow" for the site.
+    if (
+      decisionFor(tab.isPrivate, originOf(contents.getURL()), 'popups') ===
+      'block'
+    ) {
+      return { action: 'deny' };
+    }
     if (
       disposition !== 'background-tab' &&
       Date.now() - tab.lastInput > POPUP_GRACE_MS &&
@@ -3423,7 +3626,8 @@ const fileSites = new Set<string>();
 
 /** Permissions, screen sharing and ad blocking for a session. */
 function setUpSession(ses: Session, isPrivate: boolean) {
-  signInHeaders(ses);
+  signInHeaders(ses, isPrivate);
+  setUpResponseHeaders(ses, isPrivate);
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (AUTO_ALLOWED.has(permission)) return callback(true);
     const origin = originOf(details.requestingUrl || contents.getURL());
@@ -3921,6 +4125,15 @@ function showTabMenu(id: number) {
 }
 
 /** The lock icon in the address bar: about this site. */
+/** The per-site switches in the address bar's site menu. */
+const SITE_SWITCHES: [string, string][] = [
+  ['javascript', 'JavaScript'],
+  ['images', 'Images'],
+  ['popups', 'Pop-ups'],
+  ['sound', 'Sound'],
+  ['automatic-downloads', 'Automatic downloads'],
+];
+
 function showSiteMenu(x: number, y: number) {
   const tab = activeTab();
   const contents = pageOf(tab);
@@ -3960,6 +4173,29 @@ function showSiteMenu(x: number, y: number) {
           await contents.session.clearStorageData({ origin });
           contents.reload();
         },
+      },
+      {
+        label: 'Site settings',
+        submenu: SITE_SWITCHES.map(([name, label]) => {
+          const decision = decisionFor(tab.isPrivate, origin, name) ?? null;
+          const choice = (
+            text: string,
+            value: PermissionDecision | null,
+          ): Electron.MenuItemConstructorOptions => ({
+            label: text,
+            type: 'radio',
+            checked: decision === value,
+            click: () => setSiteDecision(tab, origin, name, value),
+          });
+          return {
+            label,
+            submenu: [
+              choice('Default', null),
+              choice('Allow', 'allow'),
+              choice('Block', 'block'),
+            ],
+          };
+        }),
       },
       { label: 'Site permissions…', click: () => showPanelPage('privacy') },
     );
@@ -4446,6 +4682,20 @@ function setUpIpc() {
   ipcMain.on('browser:force-dark-get', (event) => {
     event.returnValue = settings.forceDark;
   });
+  // A page started or stopped using the camera, microphone or screen.
+  ipcMain.on('terra:capture', (event, kinds: unknown) => {
+    const tab = tabOwning(event.sender);
+    if (!tab || typeof kinds !== 'string' || kinds.length > 40) return;
+    setCapturing(
+      tab,
+      kinds
+        .split(',')
+        .filter(
+          (k): k is Tab['capturing'][number] =>
+            k === 'camera' || k === 'microphone' || k === 'screen',
+        ),
+    );
+  });
   // What a new page is told about the browser (tab-preload.ts).
   ipcMain.on('terra:page-flags', (event) => {
     event.returnValue = {
@@ -4800,6 +5050,19 @@ function setUpIpc() {
     if (!isText(origin, 512)) return;
     resetSite(origin, isText(permission, 64) ? permission : undefined);
   });
+  // A switch chosen on the Privacy page (JavaScript, images, pop-ups, sound,
+  // automatic downloads); open tabs of the site follow.
+  on('terra:site-permission', (origin, name, decision) => {
+    if (!isText(origin, 512) || !SITE_SWITCHES.some(([n]) => n === name))
+      return;
+    if (decision !== 'allow' && decision !== 'block') return;
+    setPermission(origin, name as string, decision);
+    for (const tab of tabs) {
+      if (tab.isPrivate || originOf(shownUrl(tab)) !== origin) continue;
+      if (name === 'sound') applySiteSound(tab);
+      if (name === 'javascript' || name === 'images') pageOf(tab)?.reload();
+    }
+  });
   on('terra:site-forget-device', (origin, key) => {
     if (isText(origin, 512) && isText(key, 512)) forgetDevice(origin, key);
   });
@@ -4875,9 +5138,19 @@ function setUpIpc() {
     offerToFill(tab, origin);
   });
 
-  ipcMain.handle('browser:clear-data', async (event) => {
-    if (!fromUi(event.sender)) return false;
-    await clearBrowsingData();
+  ipcMain.handle('browser:clear-data', async (event, options: unknown) => {
+    if (!fromUi(event.sender) || !options || typeof options !== 'object') {
+      return false;
+    }
+    const o = options as Partial<ClearOptions>;
+    if (!o.range || !(o.range in CLEAR_RANGES)) return false;
+    await clearBrowsingData({
+      range: o.range,
+      history: o.history === true,
+      cookies: o.cookies === true,
+      cache: o.cache === true,
+      downloads: o.downloads === true,
+    });
     return true;
   });
 }

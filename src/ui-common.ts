@@ -48,6 +48,11 @@ export const PATHS = {
   folderPlus:
     '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><line x1="12" y1="11" x2="12" y2="17" /><line x1="9" y1="14" x2="15" y2="14" />',
   list: '<line x1="9" y1="6" x2="20" y2="6" /><line x1="9" y1="12" x2="20" y2="12" /><line x1="9" y1="18" x2="20" y2="18" /><line x1="4" y1="6" x2="5" y2="6" /><line x1="4" y1="12" x2="5" y2="12" /><line x1="4" y1="18" x2="5" y2="18" />',
+  camera:
+    '<path d="M3 8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polygon points="15 11 21 7 21 17 15 13 15 11" />',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0" /><line x1="12" y1="18" x2="12" y2="21" />',
+  screen:
+    '<rect x="3" y="4" width="18" height="12" rx="2" /><line x1="8" y1="20" x2="16" y2="20" /><line x1="12" y1="16" x2="12" y2="20" />',
   speakerOff:
     '<polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" /><line x1="17" y1="10" x2="21" y2="14" /><line x1="21" y1="10" x2="17" y2="14" />',
 };

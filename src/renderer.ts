@@ -27,6 +27,7 @@ import {
   defaultBindings,
   keyCombo,
   type ActionId,
+  type ClearOptions,
   type CustomBinding,
   type DefaultBrowserState,
   type DownloadAction,
@@ -74,7 +75,7 @@ interface BrowserAPI {
   setRecordingBinding: (on: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   updateSettings: (changes: Partial<Settings>) => void;
-  clearBrowsingData: () => Promise<boolean>;
+  clearBrowsingData: (options: ClearOptions) => Promise<boolean>;
   getDefaultBrowser: () => Promise<DefaultBrowserState>;
   makeDefaultBrowser: () => void;
   onStateChanged: (callback: (state: BrowserState) => void) => void;
@@ -289,6 +290,11 @@ function createTabElement(id: number) {
     window.terra.send('terra:tab-mute', id);
   });
 
+  // Camera, microphone or screen in use by the page.
+  const capture = document.createElement('span');
+  capture.className = 'tab-capture';
+  capture.hidden = true;
+
   // Auto-refresh (hold F5): shows while it's on; click to stop.
   const refresh = document.createElement('button');
   refresh.className = 'tab-refresh';
@@ -322,7 +328,7 @@ function createTabElement(id: number) {
     window.browser.closeTab(id);
   });
 
-  item.append(icon, title, splitButton, refresh, audio, close);
+  item.append(icon, title, splitButton, refresh, capture, audio, close);
   item.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     window.terra.send('terra:tab-menu', id);
@@ -495,6 +501,25 @@ function renderTabs(state: TabsState) {
       audio.innerHTML = icon(tab.muted ? 'speakerOff' : 'speaker', 'icon-sm');
       audio.title = tab.muted ? 'Unmute tab' : 'Mute tab';
       audio.ariaLabel = audio.title;
+    }
+    const capture = item.querySelector<HTMLElement>('.tab-capture')!;
+    const using = tab.capturing.join(',');
+    capture.hidden = !using;
+    if (capture.dataset.key !== using) {
+      capture.dataset.key = using;
+      capture.innerHTML = tab.capturing
+        .map((kind) =>
+          icon(
+            kind === 'microphone'
+              ? 'mic'
+              : kind === 'screen'
+                ? 'screen'
+                : 'camera',
+            'icon-sm',
+          ),
+        )
+        .join('');
+      capture.title = `Using ${tab.capturing.join(', ')}`;
     }
     item.querySelector<HTMLButtonElement>('.tab-refresh')!.hidden =
       !tab.autoRefresh;
@@ -895,25 +920,46 @@ autoCompact.addEventListener('change', () =>
   window.browser.updateSettings({ autoCompactSidebar: autoCompact.checked }),
 );
 
-clearData.addEventListener('click', async () => {
-  if (
-    !confirm(
-      'Delete cookies, cache and site data? You will be signed out of websites.',
-    )
-  ) {
-    return;
-  }
-  clearData.disabled = true;
-  clearData.textContent = 'Clearing…';
+const clearPanel = $<HTMLElement>('#clear-panel');
+const clearRange = $<HTMLSelectElement>('#clear-range');
+const clearGo = $<HTMLButtonElement>('#clear-go');
+const clearChecks = {
+  history: $<HTMLInputElement>('#clear-history'),
+  cookies: $<HTMLInputElement>('#clear-cookies'),
+  cache: $<HTMLInputElement>('#clear-cache'),
+  downloads: $<HTMLInputElement>('#clear-downloads'),
+};
+
+clearData.addEventListener('click', () => {
+  clearPanel.hidden = !clearPanel.hidden;
+});
+$('#clear-cancel').addEventListener('click', () => {
+  clearPanel.hidden = true;
+});
+const syncClearGo = () => {
+  clearGo.disabled = !Object.values(clearChecks).some((box) => box.checked);
+};
+for (const box of Object.values(clearChecks)) {
+  box.addEventListener('change', syncClearGo);
+}
+clearGo.addEventListener('click', async () => {
+  clearGo.disabled = true;
+  clearGo.textContent = 'Clearing…';
   try {
-    await window.browser.clearBrowsingData();
-    clearData.textContent = 'Cleared ✓';
+    await window.browser.clearBrowsingData({
+      range: clearRange.value as ClearOptions['range'],
+      history: clearChecks.history.checked,
+      cookies: clearChecks.cookies.checked,
+      cache: clearChecks.cache.checked,
+      downloads: clearChecks.downloads.checked,
+    });
+    clearGo.textContent = 'Cleared ✓';
   } catch {
-    clearData.textContent = 'Failed, try again';
+    clearGo.textContent = 'Failed, try again';
   }
   setTimeout(() => {
-    clearData.disabled = false;
-    clearData.textContent = 'Clear data';
+    clearGo.textContent = 'Clear data';
+    syncClearGo();
   }, 2000);
 });
 
