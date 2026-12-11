@@ -124,22 +124,24 @@ days), **No** (not possible in Electron, or against Terra's rules).
       has Safe Browsing. Terra has only the ad and tracker list. Sending
       addresses to Google is against Terra's rules; a phishing and malware
       list kept on the computer (like the ad list) fits. **M**
-- [ ] **2.2 Bad certificates: no explanation, no way through.** Code,
+- [x] **2.2 Bad certificates: no explanation, no way through.** Code,
       partly tested. An expired or self-signed certificate shows "Can't
       reach this page" with a code. Chrome explains and offers "Proceed
       anyway", which routers, NAS boxes and dev servers need. Fix: a
       `certificate-error` page with Go back and Continue for this tab.
       **M**
+      Done: certificate errors (-200...-299) show a "Your connection isn't private" page with Go back and Continue (unsafe); Continue is kept for that host and that exact certificate until Terra closes, and the lock shows not secure. Tested on expired.badssl.com. Not shown for sub-resources.
 - [x] **2.3 A crashed tab stays blank.** Tested. The tab keeps its title and
       shows nothing. Chrome shows "Aw, Snap" with Reload, and "Page
       unresponsive" with Wait / Close. Fix: `render-process-gone` and
       `unresponsive` in `wireTab`. **S**
       Done: crashed tabs show a "This page crashed" page with Try again (tested with Page.crash); a frozen page asks Wait / Close tab (not tested, hard to freeze a page).
-- [ ] **2.4 No fallback from https to http.** Code. A typed address always
+- [x] **2.4 No fallback from https to http.** Code. A typed address always
       becomes `https://`. If the site only has http (`192.168.1.1`, old
       sites) you get an error and must type `http://` yourself; Chrome
       falls back. Names without a dot (`nas`, `router`) become searches.
       **S**
+      Done: private IP addresses and plain names with a port or path go to http://; an address typed without a scheme that fails to connect over https (connection, SSL or timeout errors, not certificate errors) is tried once as http. Tested with an IP that only has http. Plain names with no dot, port or path are still searches.
 - [ ] **2.5 No third-party cookie setting.** Code. Chrome has one and blocks
       them in Incognito. Terra's private tabs allow them. **M**
 - [ ] **2.6 No "Do Not Track" / Global Privacy Control.** Tested: both are
@@ -150,6 +152,7 @@ days), **No** (not possible in Electron, or against Terra's rules).
 - [ ] **2.8 Client certificates are picked without asking.** Code. There's
       no `select-client-certificate` handler, so Electron sends the first
       one. Chrome asks which. **S**
+      Partly done: select-client-certificate now asks which certificate to use (Use / Cancel). Not tested: no client certificate site was available.
 - [ ] **2.9 Nothing shows that a site is using the camera, microphone or
       screen.** Code. Chrome marks the tab and shows "Stop sharing". **M**
 - [ ] **2.10 Downloads from private tabs are outside Terra's list.** Code.

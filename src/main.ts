@@ -255,6 +255,10 @@ interface Tab {
   lastInput: number;
   /** Pop-ups the page tried to open without a click, waiting for an answer. */
   blockedPopups: string[];
+  /** An https address typed without "https://": tried as http if it fails. */
+  httpFallback: string | null;
+  /** The page shown is the "connection isn't private" page. */
+  certError: boolean;
   /** alert / confirm / prompt boxes this page showed, and whether to stop. */
   dialogCount: number;
   dialogsBlocked: boolean;
@@ -551,6 +555,15 @@ function toUrl(input: string, allowSearch = true): string | null {
     candidate = value;
   } else if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/.*)?$/i.test(value)) {
     candidate = `http://${value}`;
+  } else if (
+    // Addresses inside a home or office network (a router, a NAS, a
+    // printer) have no https: private IP numbers, and plain names with a
+    // port or a path ("nas:5000", "router/").
+    PRIVATE_ADDRESS.test(value) ||
+    /^[^\s.:/]+:\d+(\/\S*)?$/.test(value) ||
+    /^[^\s.:/]+\/\S*$/.test(value)
+  ) {
+    candidate = `http://${value}`;
   } else if (/^[^\s.]+\.[^\s]+$/.test(value)) {
     candidate = `https://${value}`;
   } else {
@@ -568,6 +581,10 @@ function toUrl(input: string, allowSearch = true): string | null {
   return allowSearch ? searchUrl(value) : null;
 }
 
+/** 10.x, 127.x, 192.168.x and 172.16-31.x addresses, with port and path. */
+const PRIVATE_ADDRESS =
+  /^(?:(?:10|127)(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?::\d+)?(?:\/\S*)?$/;
+
 function searchUrl(text: string) {
   return SEARCH_ENGINES[settings.searchEngine].url + encodeURIComponent(text);
 }
@@ -576,11 +593,65 @@ function searchUrl(text: string) {
  * Network errors that may go away by themselves (no internet, a name that
  * didn't resolve, a timeout...): their error page tries again on its own.
  */
+/** Errors that mean "no https here", not "no internet" or a bad certificate. */
+const HTTP_FALLBACK_ERRORS = new Set([
+  -100, -101, -102, -107, -113, -118, -324,
+]);
+
 const RETRY_ERRORS = new Set([
   -7, -21, -100, -101, -102, -104, -105, -106, -109, -118, -130, -137, -324,
 ]);
 /** Waits between tries: 2 s, 4 s, 8 s... at most a minute. */
 const retryDelay = (failures: number) => Math.min(2000 * 2 ** failures, 60_000);
+
+const escapeHtml = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[c]!,
+  );
+
+/** Our error pages (can't reach, crashed, not private) share this look. */
+const ERROR_PAGE_STYLE = `body{font-family:system-ui,sans-serif;background:#111318;color:#e0e0e0;display:grid;place-items:center;height:100vh;margin:0}
+main{max-width:520px;padding:24px}h1{font-size:22px}code{color:#9fb4ff;word-break:break-all}p{color:#a0a4ad}
+.actions{display:flex;align-items:center;gap:12px;margin-top:24px}
+.button{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#2a2f3a;color:#e0e0e0;font-size:13px;font-weight:600;text-decoration:none;transition:background 150ms;border:0;cursor:pointer;font-family:inherit}
+.button:hover{background:#353b48}#note,.unsafe{font-size:12px}.unsafe{color:#a0a4ad}`;
+
+/** Certificate errors Chromium reports (-200...-299), in plain words. */
+const CERT_PROBLEMS: Record<number, string> = {
+  [-200]: "The certificate is for a different site's name.",
+  [-201]: "The certificate has expired, or your computer's date is wrong.",
+  [-202]: "The certificate isn't trusted by this computer.",
+  [-203]: 'The certificate has errors.',
+  [-207]: "The certificate isn't valid for this use.",
+  [-208]: 'The certificate is not valid.',
+  [-210]: 'The certificate has been revoked.',
+  [-212]: 'The certificate uses a weak key.',
+};
+
+function certErrorPage(url: string, errorCode: number) {
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // Show the address as it is.
+  }
+  const problem = CERT_PROBLEMS[errorCode] ?? 'The certificate is not valid.';
+  const html = `<!doctype html><meta charset="utf-8"><title>Your connection isn't private</title>
+<style>${ERROR_PAGE_STYLE}</style>
+<main><h1>Your connection isn't private</h1><p><code>${escapeHtml(host)}</code></p>
+<p>${escapeHtml(problem)} Someone could be pretending to be this site, so Terra stopped.</p>
+<p class="actions"><button class="button" onclick="history.back()">Go back</button>
+<a class="unsafe" href="terra-proceed:${escapeHtml(encodeURIComponent(url))}">Continue to ${escapeHtml(host)} (unsafe)</a></p></main>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
 
 function errorPage(
   url: string,
@@ -588,18 +659,7 @@ function errorPage(
   retryIn: number | null,
   title = "Can't reach this page",
 ) {
-  const escape = (text: string) =>
-    text.replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          '&': '&amp;',
-          '<': '&lt;',
-          '>': '&gt;',
-          '"': '&quot;',
-          "'": '&#39;',
-        })[c]!,
-    );
+  const escape = escapeHtml;
   // "Try again" goes back to the site; with retryIn the page also tries by
   // itself after that long, and right away when the computer is back online.
   const canRetry = /^(https?|file):/i.test(url);
@@ -624,11 +684,7 @@ if (retryIn) {
 </script>`
     : '';
   const html = `<!doctype html><meta charset="utf-8"><title>${escape(title)}</title>
-<style>body{font-family:system-ui,sans-serif;background:#111318;color:#e0e0e0;display:grid;place-items:center;height:100vh;margin:0}
-main{max-width:520px;padding:24px}h1{font-size:22px}code{color:#9fb4ff;word-break:break-all}p{color:#a0a4ad}
-.actions{display:flex;align-items:center;gap:12px;margin-top:24px}
-.button{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#2a2f3a;color:#e0e0e0;font-size:13px;font-weight:600;text-decoration:none;transition:background 150ms}
-.button:hover{background:#353b48}#note{font-size:12px}</style>
+<style>${ERROR_PAGE_STYLE}</style>
 <main><h1>${escape(title)}</h1><p><code>${escape(url)}</code></p><p>${escape(description)}</p>${retry}</main>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
@@ -858,8 +914,17 @@ function persistSession() {
   });
 }
 
-function securityOf(url: string): PageSecurity {
-  if (/^https:/i.test(url)) return 'secure';
+function securityOf(url: string, tab?: Tab | null): PageSecurity {
+  if (tab?.certError) return 'insecure';
+  if (/^https:/i.test(url)) {
+    // A certificate the user chose to trust anyway is not a safe lock.
+    try {
+      if (certHosts.has(new URL(url).host)) return 'insecure';
+    } catch {
+      // Not a valid address: fall through.
+    }
+    return 'secure';
+  }
   if (/^http:/i.test(url)) return 'insecure';
   if (/^file:/i.test(url)) return 'local';
   return 'none';
@@ -875,7 +940,7 @@ function sendState() {
     canGoForward: contents.navigationHistory.canGoForward(),
     loading: contents.isLoading(),
     zoom: Math.round(contents.getZoomFactor() * 100),
-    security: securityOf(shownUrl(tab)),
+    security: securityOf(shownUrl(tab), tab),
     bookmarked: isBookmarked(shownUrl(tab)),
     isPrivate: tab.isPrivate,
     autoRefresh: tab.autoRefresh,
@@ -1637,6 +1702,8 @@ function createTab(
     lastShown: Date.now(),
     lastInput: 0,
     blockedPopups: [],
+    httpFallback: null,
+    certError: false,
     dialogCount: 0,
     dialogsBlocked: false,
     spaceId,
@@ -2125,6 +2192,7 @@ function wireTab(tab: Tab) {
   contents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     dropNotices(tab.id, true);
+    if (isWebUrl(details.url)) tab.certError = false;
     tab.blockedPopups = [];
     tab.dialogCount = 0;
     tab.dialogsBlocked = false;
@@ -2153,7 +2221,31 @@ function wireTab(tab: Tab) {
     (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       // -3 = ERR_ABORTED: the load was replaced by another one, not an error.
       if (!isMainFrame || errorCode === -3) return;
+      // An address typed without "https://" for a site that has no https:
+      // try plain http once instead of an error.
+      if (
+        tab.httpFallback === validatedURL &&
+        HTTP_FALLBACK_ERRORS.has(errorCode)
+      ) {
+        tab.httpFallback = null;
+        contents
+          .loadURL(`http://${validatedURL.slice('https://'.length)}`)
+          .catch(() => {});
+        return;
+      }
       tab.failedUrl = validatedURL;
+      // A certificate that can't be trusted: say so, with a way through.
+      if (
+        errorCode <= -200 &&
+        errorCode >= -299 &&
+        /^https:/i.test(validatedURL)
+      ) {
+        tab.certError = true;
+        contents
+          .loadURL(certErrorPage(validatedURL, errorCode))
+          .catch(() => {});
+        return;
+      }
       tab.failures = tab.retryUrl === validatedURL ? tab.failures + 1 : 0;
       tab.retryUrl = validatedURL;
       const retryIn = RETRY_ERRORS.has(errorCode)
@@ -2297,6 +2389,19 @@ function wireTab(tab: Tab) {
 
   contents.on('will-navigate', (event, url) => {
     if (isWebUrl(url)) return;
+    // "Continue (unsafe)" on our own certificate page, and only there.
+    if (
+      url.startsWith('terra-proceed:') &&
+      tab.certError &&
+      contents.getURL().startsWith('data:text/html')
+    ) {
+      event.preventDefault();
+      proceedAnyway(
+        tab,
+        decodeURIComponent(url.slice('terra-proceed:'.length)),
+      );
+      return;
+    }
     // Local pages may link to other local files.
     if (/^file:/i.test(url) && /^file:/i.test(contents.getURL())) return;
     event.preventDefault();
@@ -2366,6 +2471,31 @@ function hostLabel(origin: string) {
   } catch {
     return '';
   }
+}
+
+// ---- Certificates the user chose to trust anyway. Kept until Terra closes,
+// only for that host and that exact certificate (never saved).
+const certExceptions = new Set<string>();
+/** Hosts with an exception: their lock shows "not secure". */
+const certHosts = new Set<string>();
+/** The newest certificate that failed, per host. */
+const lastBadCert = new Map<string, string>();
+
+function proceedAnyway(tab: Tab, target: string) {
+  let host = '';
+  try {
+    host = new URL(target).host;
+  } catch {
+    return;
+  }
+  const fingerprint = lastBadCert.get(host);
+  if (!fingerprint) return;
+  certExceptions.add(`${host} ${fingerprint}`);
+  certHosts.add(host);
+  tab.certError = false;
+  pageOf(tab)
+    ?.loadURL(target)
+    .catch(() => {});
 }
 
 /** A page may open pop-ups this long after the user's last click or key. */
@@ -2485,6 +2615,15 @@ function navigate(input: string) {
   if (!contents) {
     createTab(url);
     return;
+  }
+  // Typed without a scheme: https first, and plain http if the site has no
+  // https at all (see did-fail-load).
+  const tab = activeTab();
+  if (tab) {
+    tab.httpFallback =
+      /^https:/i.test(url) && !/^[a-z][a-z0-9+.-]*:/i.test(input.trim())
+        ? url
+        : null;
   }
   contents.loadURL(url).catch(() => {});
   contents.focus();
@@ -3534,7 +3673,7 @@ function showSiteMenu(x: number, y: number) {
   if (!tab || !contents || !window) return;
   const url = shownUrl(tab);
   const origin = originOf(url);
-  const security = securityOf(url);
+  const security = securityOf(url, tab);
   const items: Electron.MenuItemConstructorOptions[] = [
     {
       label:
@@ -4510,6 +4649,62 @@ app.whenReady().then(() => {
   startExtensions();
   watchGoogleSignIn();
   setInterval(sleepUnusedTabs, 30_000);
+
+  // A certificate Chromium doesn't trust: refused, unless the user chose
+  // "Continue" for this host and this very certificate.
+  app.on(
+    'certificate-error',
+    (event, _contents, url, _error, certificate, callback) => {
+      let host = '';
+      try {
+        host = new URL(url).host;
+      } catch {
+        return;
+      }
+      lastBadCert.set(host, certificate.fingerprint);
+      if (certExceptions.has(`${host} ${certificate.fingerprint}`)) {
+        event.preventDefault();
+        callback(true);
+      }
+    },
+  );
+
+  // Sites that want you to identify yourself with a certificate (some
+  // banks, company and school sites): ask which one, like other browsers.
+  app.on(
+    'select-client-certificate',
+    (event, contents, url, list, callback) => {
+      event.preventDefault();
+      const tab = tabOwning(contents);
+      if (!tab || !list.length) return callback();
+      let host = url;
+      try {
+        host = new URL(url).host;
+      } catch {
+        // Show the address as it is.
+      }
+      void ask({
+        kind: 'client-certificate',
+        tabId: tab.id,
+        text: `${host} asks for a certificate to sign you in`,
+        choices: list.map((certificate, index) => ({
+          value: String(index),
+          label: `${certificate.subjectName} (${certificate.issuerName})`.slice(
+            0,
+            120,
+          ),
+        })),
+        actions: [
+          { id: 'use', label: 'Use' },
+          { id: 'cancel', label: 'Cancel' },
+        ],
+      }).then((response) => {
+        const chosen = list[Number(response.choice)];
+        if (response.action === 'use' && chosen) callback(chosen);
+        else callback();
+      });
+    },
+  );
 
   // Sites that ask for a username and password in a browser box.
   app.on('login', (event, contents, _details, authInfo, callback) => {
