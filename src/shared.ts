@@ -639,6 +639,8 @@ export interface Settings {
   offerPasswords: boolean;
   /** Fill in the saved login by itself when a site has only one. */
   autofillPasswords: boolean;
+  /** Ask for the Windows sign-in before showing, copying, editing or exporting a password. */
+  askWindowsForPasswords: boolean;
   /** Search engines the user added (address bar keywords). */
   customEngines: CustomEngine[];
   /** Sites embedded in other sites can't use cookies (applies on restart). */
@@ -716,6 +718,7 @@ export const DEFAULT_SETTINGS: Settings = {
   languages: '',
   offerPasswords: true,
   autofillPasswords: true,
+  askWindowsForPasswords: true,
   clearOnExit: false,
   autoUpdate: true,
 };

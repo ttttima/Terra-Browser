@@ -54,6 +54,7 @@ const gpc = $<HTMLInputElement>('#setting-gpc');
 const secureDns = $<HTMLInputElement>('#setting-secure-dns');
 const offerPasswords = $<HTMLInputElement>('#setting-offer-passwords');
 const autofillPasswords = $<HTMLInputElement>('#setting-autofill-passwords');
+const windowSignIn = $<HTMLInputElement>('#setting-windows-sign-in');
 const clearOnExit = $<HTMLInputElement>('#setting-clear-on-exit');
 const autoUpdate = $<HTMLInputElement>('#setting-auto-update');
 
@@ -68,6 +69,7 @@ window.browser.onSettingsChanged((settings: Settings) => {
   offerPasswords.checked = settings.offerPasswords;
   autofillPasswords.checked = settings.autofillPasswords;
   autofillPasswords.disabled = !settings.offerPasswords;
+  windowSignIn.checked = settings.askWindowsForPasswords;
   clearOnExit.checked = settings.clearOnExit;
   autoUpdate.checked = settings.autoUpdate;
 });
@@ -95,6 +97,9 @@ offerPasswords.addEventListener('change', () =>
 );
 autofillPasswords.addEventListener('change', () =>
   update({ autofillPasswords: autofillPasswords.checked }),
+);
+windowSignIn.addEventListener('change', () =>
+  update({ askWindowsForPasswords: windowSignIn.checked }),
 );
 clearOnExit.addEventListener('change', () =>
   update({ clearOnExit: clearOnExit.checked }),
@@ -483,6 +488,7 @@ const passwordsList = $<HTMLDivElement>('#passwords-list');
 const passwordsSearch = $<HTMLInputElement>('#passwords-search');
 const passwordsTitle = $<HTMLElement>('#passwords-title');
 const passwordsImport = $<HTMLButtonElement>('#passwords-import');
+const passwordsExport = $<HTMLButtonElement>('#passwords-export');
 let logins: SavedLogin[] = [];
 let available = true;
 
@@ -494,7 +500,63 @@ async function loadLogins() {
   available = result.available;
   logins = result.logins;
   passwordsImport.disabled = !available;
+  passwordsExport.disabled = !available || !logins.length;
   renderLogins();
+}
+
+/** Asks the main process (and so Windows) for a password; null = not allowed. */
+async function revealPasswordOf(id: string) {
+  const password = await terra.invoke<string | null>('terra:login-reveal', id);
+  if (password === null) {
+    passwordsTitle.textContent = "Windows didn't confirm it's you";
+    setTimeout(renderLogins, 2500);
+  }
+  return password;
+}
+
+/** Turns a row into a small form for the user name and password. */
+function editLogin(row: HTMLElement, login: SavedLogin, password: string) {
+  const field = (label: string, type: string, value: string) => {
+    const input = document.createElement('input');
+    input.type = type;
+    input.value = value;
+    input.placeholder = label;
+    input.ariaLabel = label;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    return input;
+  };
+  const username = field('User name', 'text', login.username);
+  const secret = field('Password', 'password', password);
+  const save = document.createElement('button');
+  save.className = 'button';
+  save.textContent = 'Save';
+  const cancel = document.createElement('button');
+  cancel.className = 'button';
+  cancel.textContent = 'Cancel';
+  const form = document.createElement('span');
+  form.className = 'login-edit';
+  form.append(username, secret, save, cancel);
+  row.replaceChildren(letterBadge(hostOf(login.origin)), form);
+  username.focus();
+  const done = async () => {
+    if (!secret.value) return;
+    save.disabled = true;
+    const ok = await terra.invoke<boolean>(
+      'terra:login-update',
+      login.id,
+      username.value.trim(),
+      secret.value,
+    );
+    if (!ok) passwordsTitle.textContent = "Couldn't save the change";
+    void loadLogins();
+  };
+  save.addEventListener('click', () => void done());
+  cancel.addEventListener('click', renderLogins);
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') void done();
+    else if (event.key === 'Escape') renderLogins();
+  });
 }
 
 function renderLogins() {
@@ -541,9 +603,9 @@ function renderLogins() {
           secret.textContent = '';
           return;
         }
-        secret.textContent =
-          (await terra.invoke<string | null>('terra:login-reveal', login.id)) ??
-          '';
+        const shown = await revealPasswordOf(login.id);
+        if (shown === null) return;
+        secret.textContent = shown;
         secret.hidden = false;
       });
       const actions = document.createElement('span');
@@ -551,11 +613,12 @@ function renderLogins() {
       actions.append(
         reveal,
         actionButton('copy', 'Copy password', async () => {
-          const password = await terra.invoke<string | null>(
-            'terra:login-reveal',
-            login.id,
-          );
+          const password = await revealPasswordOf(login.id);
           if (password) await navigator.clipboard.writeText(password);
+        }),
+        actionButton('pencil', 'Edit', async () => {
+          const password = await revealPasswordOf(login.id);
+          if (password !== null) editLogin(row, login, password);
         }),
         actionButton('remove', 'Delete', () => {
           if (
@@ -579,6 +642,13 @@ passwordsImport.addEventListener('click', async () => {
     count > 0
       ? `Imported ${count} passwords`
       : 'No passwords found in that file';
+  setTimeout(() => void loadLogins(), 2500);
+});
+passwordsExport.addEventListener('click', async () => {
+  const count = await terra.invoke<number | null>('terra:logins-export');
+  if (count === null) return;
+  passwordsTitle.textContent =
+    count > 0 ? `Exported ${count} passwords` : "Couldn't write the file";
   setTimeout(() => void loadLogins(), 2500);
 });
 terra.on('terra:logins-changed', () => {

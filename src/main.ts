@@ -45,6 +45,8 @@ import { importFrom, importSources } from './importer';
 import {
   canStorePasswords,
   deleteLogin,
+  exportPasswordsCsv,
+  generatePassword,
   importPasswordsCsv,
   initPasswords,
   isSaved,
@@ -52,7 +54,9 @@ import {
   loginsFor,
   revealPassword,
   saveLogin,
+  updateLogin,
 } from './passwords';
+import { confirmIdentity } from './windows-auth';
 import { forgetPrivateDevices, setUpBluetooth, setUpDevices } from './devices';
 import {
   addExtensionTab,
@@ -539,6 +543,7 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     languages: cleanLanguages(value.languages),
     offerPasswords: value.offerPasswords !== false,
     autofillPasswords: value.autofillPasswords !== false,
+    askWindowsForPasswords: value.askWindowsForPasswords !== false,
     clearOnExit: value.clearOnExit === true,
     autoUpdate: value.autoUpdate !== false,
   };
@@ -1915,6 +1920,9 @@ function makeTabView(isPrivate: boolean) {
       // Hosts the dark mode forcer and the password helper; exposes
       // nothing to websites.
       preload: path.join(__dirname, 'tab-preload.cjs'),
+      // The password helper also runs inside frames (sign-ins in iframes).
+      // The preload keeps everything else to the top page.
+      nodeIntegrationInSubFrames: true,
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -4097,13 +4105,13 @@ function startExtensions() {
 
 /** Sends a saved login to the page's sign-in form. */
 function fillLogin(
-  contents: Electron.WebContents,
+  target: Electron.WebFrameMain,
   login: { id: string; username: string },
   auto: boolean,
 ) {
   const password = revealPassword(login.id);
   if (password === null) return;
-  contents.send('terra:login-fill', login.username, password, {
+  target.send('terra:login-fill', login.username, password, {
     auto,
     accent: settings.accentColor,
   });
@@ -4121,7 +4129,7 @@ function safeToAutofill(origin: string) {
  * A page with a sign-in form: fill in the saved login by itself when there
  * is just one (and the setting is on), otherwise offer the choice.
  */
-function offerToFill(tab: Tab, origin: string) {
+function offerToFill(tab: Tab, origin: string, frame: Electron.WebFrameMain) {
   const saved = loginsFor(origin);
   if (!saved.length) return;
   if (
@@ -4129,10 +4137,7 @@ function offerToFill(tab: Tab, origin: string) {
     settings.autofillPasswords &&
     safeToAutofill(origin)
   ) {
-    const contents = pageOf(tab);
-    if (contents && originOf(contents.getURL()) === origin) {
-      fillLogin(contents, saved[0], true);
-    }
+    if (frameStillAt(frame, origin)) fillLogin(frame, saved[0], true);
     return;
   }
   const site = hostLabel(origin);
@@ -4157,10 +4162,50 @@ function offerToFill(tab: Tab, origin: string) {
       saved.length === 1
         ? saved[0]
         : saved.find((l) => l.id === response.choice);
-    const contents = pageOf(tab);
-    if (!login || !contents || originOf(contents.getURL()) !== origin) return;
-    fillLogin(contents, login, false);
+    if (!login || !frameStillAt(frame, origin)) return;
+    fillLogin(frame, login, false);
   });
+}
+
+/** The strong password Terra made for a tab's sign-up form, until it's sent. */
+const generatedPasswords = new WeakMap<
+  Tab,
+  { origin: string; password: string }
+>();
+
+/** A sign-up form wants a new password: offer a strong one. */
+function offerToGenerate(
+  tab: Tab,
+  origin: string,
+  frame: Electron.WebFrameMain,
+) {
+  const site = hostLabel(origin);
+  void ask(
+    {
+      kind: 'generate-password',
+      tabId: tab.id,
+      text: `Use a strong password for ${site}? Terra fills it in and saves it, encrypted on this computer, when you send the form.`,
+      actions: [
+        { id: 'use', label: 'Use a strong password' },
+        { id: 'later', label: 'Not now' },
+      ],
+    },
+    true,
+  ).then((response) => {
+    if (response.action !== 'use' || !frameStillAt(frame, origin)) return;
+    const password = generatePassword();
+    generatedPasswords.set(tab, { origin, password });
+    frame.send('terra:login-generated', password, settings.accentColor);
+  });
+}
+
+/** Is this frame (not closed, not navigated away) still on that site? */
+function frameStillAt(frame: Electron.WebFrameMain, origin: string) {
+  try {
+    return !frame.detached && originOf(frame.url) === origin;
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- menus
@@ -5167,9 +5212,51 @@ function setUpIpc() {
     available: canStorePasswords(),
     logins: listLogins(),
   }));
-  handle('terra:login-reveal', (id) =>
-    isText(id, 64) ? revealPassword(id) : null,
+  // Showing, copying, editing and exporting ask Windows first (a few
+  // minutes of peace after one check, and a setting to turn it off).
+  const passwordsAllowed = async () =>
+    !settings.askWindowsForPasswords || (await confirmIdentity(window));
+  handle('terra:login-reveal', async (id) =>
+    isText(id, 64) && (await passwordsAllowed()) ? revealPassword(id) : null,
   );
+  handle('terra:login-update', async (id, username, password) => {
+    if (
+      !isText(id, 64) ||
+      !isText(username, 512) ||
+      !isText(password, 1024) ||
+      !password ||
+      !(await passwordsAllowed())
+    ) {
+      return false;
+    }
+    return updateLogin(id, username, password);
+  });
+  handle('terra:logins-export', async () => {
+    if (!window || !canStorePasswords() || !listLogins().length) return null;
+    const warning = await dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'Export passwords',
+      message: 'The file will not be encrypted',
+      detail:
+        'Anyone who can open the file can read every password in it. Keep it somewhere safe and delete it when you are done.',
+      buttons: ['Export', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (warning.response !== 0 || !(await passwordsAllowed())) return null;
+    const result = await dialog.showSaveDialog(window, {
+      title: 'Export passwords',
+      defaultPath: path.join(app.getPath('documents'), 'Terra passwords.csv'),
+      filters: [{ name: 'Passwords (CSV)', extensions: ['csv'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    try {
+      fs.writeFileSync(result.filePath, exportPasswordsCsv(), 'utf-8');
+      return listLogins().length;
+    } catch {
+      return 0;
+    }
+  });
   on('terra:login-delete', (id) => isText(id, 64) && deleteLogin(id));
   handle('terra:logins-import', async () => {
     if (!window || !canStorePasswords()) return null;
@@ -5304,11 +5391,10 @@ function setUpIpc() {
   // From the password helper in web pages (tab-preload.ts).
   const tabFor = (sender: WebContents) =>
     tabs.find((t) => pageOf(t) === sender) ?? null;
+  /** The address of the page or frame that sent this (its own, not the tab's). */
   const loginOrigin = (event: Electron.IpcMainEvent) => {
     const frame = event.senderFrame;
-    // Only the page itself, never frames inside it.
-    if (!frame || frame !== event.sender.mainFrame) return '';
-    return originOf(frame.url);
+    return frame ? originOf(frame.url) : '';
   };
   ipcMain.on(
     'terra:login-submitted',
@@ -5319,6 +5405,13 @@ function setUpIpc() {
       if (!canStorePasswords() || passwordsNeverSaved(origin)) return;
       if (!isText(username, 512) || !isText(password, 1024) || !password)
         return;
+      // The strong password Terra made: it is saved without asking again.
+      const generated = generatedPasswords.get(tab);
+      if (generated?.origin === origin && generated.password === password) {
+        generatedPasswords.delete(tab);
+        saveLogin(origin, username, password);
+        return;
+      }
       offerToSave(tab, origin, username, password);
     },
   );
@@ -5326,7 +5419,15 @@ function setUpIpc() {
     const tab = tabFor(event.sender);
     const origin = loginOrigin(event);
     if (!tab || tab.isPrivate || !origin || !settings.offerPasswords) return;
-    offerToFill(tab, origin);
+    if (event.senderFrame) offerToFill(tab, origin, event.senderFrame);
+  });
+  ipcMain.on('terra:new-password-form', (event) => {
+    const tab = tabFor(event.sender);
+    const origin = loginOrigin(event);
+    if (!tab || tab.isPrivate || !origin || !settings.offerPasswords) return;
+    if (!canStorePasswords() || passwordsNeverSaved(origin)) return;
+    if (!event.senderFrame || !safeToAutofill(origin)) return;
+    offerToGenerate(tab, origin, event.senderFrame);
   });
 
   ipcMain.handle('browser:clear-data', async (event, options: unknown) => {

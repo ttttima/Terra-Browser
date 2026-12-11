@@ -334,6 +334,7 @@ button:disabled {
 }
 
 input[type='text'],
+input[type='password'],
 select {
   height: var(--control);
   padding: 0 var(--space-3);
@@ -348,11 +349,13 @@ select {
 }
 
 input[type='text']:hover,
+input[type='password']:hover,
 select:hover {
   border-color: var(--muted);
 }
 
 input[type='text']:focus,
+input[type='password']:focus,
 select:focus {
   border-color: var(--accent);
 }
@@ -2715,4 +2718,23 @@ body.split-dragging .split-grip {
 body.split-dragging,
 body.split-dragging * {
   cursor: col-resize !important;
+}
+
+/* Passwords page: a row turned into the edit form. */
+.login-edit {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.login-edit input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The Windows sign-in setting only exists on Windows. */
+body:not(.platform-win32) #windows-sign-in-row {
+  display: none;
 }

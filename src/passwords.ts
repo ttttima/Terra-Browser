@@ -3,6 +3,7 @@
 // Electron's safeStorage), so the file is useless to anyone else or on any
 // other account. Passwords are only decrypted in the main process, when a
 // site needs them filled in or the user asks to see one.
+import { randomInt } from 'node:crypto';
 import { safeStorage } from 'electron';
 import { isText, newId, readJson, saveSoon } from './library';
 import type { SavedLogin } from './shared';
@@ -108,6 +109,38 @@ export function revealPassword(id: string): string | null {
   return login ? decrypt(login.secret) : null;
 }
 
+/** Changes the user name and password of a saved login. */
+export function updateLogin(id: string, username: string, password: string) {
+  const login = logins.find((l) => l.id === id);
+  if (!login || !password || !canStorePasswords()) return false;
+  login.username = username.slice(0, 512);
+  login.secret = encrypt(password);
+  login.time = Date.now();
+  changed();
+  return true;
+}
+
+/** One CSV field, quoted when it has a comma, quote or line break. */
+const csvField = (value: string) =>
+  /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+
+/** All logins as CSV: the columns the import (and Chrome) use. Not encrypted. */
+export function exportPasswordsCsv(): string {
+  const rows = [['name', 'url', 'username', 'password']];
+  for (const login of logins) {
+    const password = decrypt(login.secret);
+    if (password === null) continue;
+    let name = login.origin;
+    try {
+      name = new URL(login.origin).hostname.replace(/^www\./, '');
+    } catch {
+      // Keep the whole address.
+    }
+    rows.push([name, login.origin, login.username, password]);
+  }
+  return rows.map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n';
+}
+
 export function deleteLogin(id: string) {
   logins = logins.filter((l) => l.id !== id);
   changed();
@@ -193,4 +226,28 @@ export function importPasswordsCsv(text: string): number {
     count++;
   }
   return count;
+}
+
+/**
+ * A strong random password (20 characters, from every kind: lower and
+ * upper case, digits and a few symbols that sites accept), made with the
+ * system's secure random numbers.
+ */
+export function generatePassword(): string {
+  const kinds = [
+    'abcdefghijkmnopqrstuvwxyz',
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    '23456789',
+    '-_.!?#',
+  ];
+  const all = kinds.join('');
+  const pick = (set: string) => set[randomInt(set.length)];
+  const chars = kinds.map(pick);
+  while (chars.length < 20) chars.push(pick(all));
+  // Shuffle so the kinds don't always come first.
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }

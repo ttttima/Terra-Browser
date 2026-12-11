@@ -306,7 +306,10 @@ function pageFixes(
     });
   }
 }
-if (/^https?:$/.test(location.protocol)) {
+// Only the page itself: this script also runs inside frames (for the
+// password helper below), where the rest stays as it was.
+const inFrame = window !== window.top;
+if (!inFrame && /^https?:$/.test(location.protocol)) {
   try {
     contextBridge.executeInMainWorld({
       func: pageFixes,
@@ -324,20 +327,24 @@ if (/^https?:$/.test(location.protocol)) {
 }
 
 // The dark mode forcer (dark-mode.ts) decides before the first paint.
-initDarkMode(ipcRenderer.sendSync('browser:force-dark-get') === true);
+if (!inFrame) {
+  initDarkMode(ipcRenderer.sendSync('browser:force-dark-get') === true);
+}
 
 // Mouse side buttons (back / forward by default) are user bindings, so
 // report them instead of letting the page handle them.
-window.addEventListener(
-  'mouseup',
-  (event) => {
-    if (event.button !== 3 && event.button !== 4) return;
-    event.preventDefault();
-    event.stopPropagation();
-    ipcRenderer.send('browser:mouse-button', event.button);
-  },
-  true,
-);
+if (!inFrame) {
+  window.addEventListener(
+    'mouseup',
+    (event) => {
+      if (event.button !== 3 && event.button !== 4) return;
+      event.preventDefault();
+      event.stopPropagation();
+      ipcRenderer.send('browser:mouse-button', event.button);
+    },
+    true,
+  );
+}
 
 // The setting was switched while the page is open.
 // "Stop sharing" was pressed in Terra's question bar.
@@ -366,10 +373,11 @@ ipcRenderer.on('browser:force-dark', (_event, on: unknown) =>
 // login) and when one is sent (so it can offer to save it). Terra fills the
 // form by itself when the site has one saved login (a setting), otherwise
 // after the user clicks "Fill in" in Terra's bar; either way with glitter.
-// Only the page itself takes part, never frames inside it.
+// Frames take part too (many bank and shop sign-ins live in one); Terra
+// tells the frame's own address apart from the page's and only uses logins
+// saved for that address.
 
-const isTopPage =
-  window === window.top && /^https?:$/.test(window.location.protocol);
+const isTopPage = /^https?:$/.test(window.location.protocol);
 
 function visible(element: HTMLElement) {
   const box = element.getBoundingClientRect();
@@ -400,10 +408,38 @@ function usernameFor(password: HTMLInputElement): HTMLInputElement | null {
   );
 }
 
+const autocompleteOf = (input: HTMLInputElement) =>
+  input.getAttribute('autocomplete') ?? '';
+
+/**
+ * The fields of a sign-up (or change password) form that want a new
+ * password: marked autocomplete="new-password", or two password fields
+ * (choose and confirm) with nothing marked as the current password.
+ */
+function newPasswordFields(): HTMLInputElement[] {
+  const fields = passwordFields().filter(
+    (f) => !/\bcurrent-password\b/.test(autocompleteOf(f)),
+  );
+  const marked = (f: HTMLInputElement) =>
+    /\bnew-password\b/.test(autocompleteOf(f));
+  if (fields.some(marked)) {
+    return fields.filter((f) => marked(f) || !autocompleteOf(f));
+  }
+  return fields.length === 2 && passwordFields().length === 2 ? fields : [];
+}
+
 let formReported = false;
+let newReported = false;
 let lastSent = '';
 
 function reportForm() {
+  if (newPasswordFields().length > 0) {
+    if (!newReported) {
+      newReported = true;
+      ipcRenderer.send('terra:new-password-form');
+    }
+    return;
+  }
   if (formReported || passwordFields().length === 0) return;
   formReported = true;
   ipcRenderer.send('terra:login-form');
@@ -459,6 +495,27 @@ if (isTopPage) {
       }
     },
     true,
+  );
+
+  // A strong password to put in the new-password fields, chosen in Terra's
+  // bar. It is sent with the form like a typed one and saved when it is.
+  ipcRenderer.on(
+    'terra:login-generated',
+    (_event, password: unknown, accent: unknown) => {
+      if (typeof password !== 'string' || !password) return;
+      const fields = newPasswordFields().filter((f) => !f.value);
+      if (!fields.length) return;
+      for (const field of fields) {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setter?.call(field, password);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      glitter(fields, typeof accent === 'string' ? accent : '');
+    },
   );
 
   // A saved login to fill in: chosen in Terra's bar, or sent by itself
