@@ -186,10 +186,11 @@ days), **No** (not possible in Electron, or against Terra's rules).
       passkey and a security key. Terra has no place to see saved passkeys.
       Tested: `navigator.credentials.create` on a localhost page opens Windows' own "Choose where to save your passkey" dialog with only "iPhone, iPad, or Android device" (QR code) and "Security key"; the page's 20 s timeout does not close it, and it stays open until cancelled. A full register and sign-in on webauthn.io was not tried: this PC has no Hello, no security key and no phone paired, and it would create an account there. Still needs a try with a real security key or phone.
 - [ ] **2.16 No address or card autofill.** Code. **L**
-- [ ] **2.17 Engine fixes arrive only with a new Terra.** Chrome patches
+- [x] **2.17 Engine fixes arrive only with a new Terra.** Chrome patches
       its engine every week or two; Terra gets them when a release moves
       to a newer castLabs Electron. Keep Electron current on every
       release. **S**, ongoing
+      Done: checked the castLabs releases: v45.5.0+wvcus is the newest stable (was v45.2.1). Updated package.json and package-lock.json and ran npm install. Started the test copy and checked: tabs and pages load, the Chrome Web Store loads, the folder extension still loads with its keys, Widevine (requestMediaKeySystemAccess and a key session on the Shaka Player demo) works, and Google's sign-in page loads without the "not secure" message (not signed in). Not published. Keep checking on every release.
 
 ## 3. Protected video (DRM)
 
