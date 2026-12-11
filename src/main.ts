@@ -182,6 +182,10 @@ app.userAgentFallback = app.userAgentFallback
   .replace(/\sElectron\/\S+/, '')
   .replace(new RegExp(`\\s${app.getName()}\\/\\S+`, 'i'), '');
 
+// FedCM is off: Electron has no browser UI for it, so "Sign in with Google"
+// prompts would wait forever; sites fall back to their normal sign-in window.
+app.commandLine.appendSwitch('disable-features', 'FedCm');
+
 // Must match --control-lg, --sidebar-width and --sidebar-collapsed in
 // index.css (see the design rules in CLAUDE.md).
 const TOOLBAR_HEIGHT = 48;
@@ -203,6 +207,12 @@ const AUTO_ALLOWED = new Set([
   'speaker-selection',
   // Protected video and music (Netflix, Spotify...) through Widevine.
   'mediaKeySystem',
+  // Quiet ones Chrome allows without asking: keep the screen awake while
+  // video plays, motion sensors, background sync, and storage that stays.
+  'screen-wake-lock',
+  'sensors',
+  'background-sync',
+  'persistent-storage',
 ]);
 
 /** Height of the question bar under the toolbar (= --control-lg). */
@@ -565,7 +575,12 @@ const RETRY_ERRORS = new Set([
 /** Waits between tries: 2 s, 4 s, 8 s... at most a minute. */
 const retryDelay = (failures: number) => Math.min(2000 * 2 ** failures, 60_000);
 
-function errorPage(url: string, description: string, retryIn: number | null) {
+function errorPage(
+  url: string,
+  description: string,
+  retryIn: number | null,
+  title = "Can't reach this page",
+) {
   const escape = (text: string) =>
     text.replace(
       /[&<>"']/g,
@@ -601,13 +616,13 @@ if (retryIn) {
 }
 </script>`
     : '';
-  const html = `<!doctype html><meta charset="utf-8"><title>Can't reach this page</title>
+  const html = `<!doctype html><meta charset="utf-8"><title>${escape(title)}</title>
 <style>body{font-family:system-ui,sans-serif;background:#111318;color:#e0e0e0;display:grid;place-items:center;height:100vh;margin:0}
 main{max-width:520px;padding:24px}h1{font-size:22px}code{color:#9fb4ff;word-break:break-all}p{color:#a0a4ad}
 .actions{display:flex;align-items:center;gap:12px;margin-top:24px}
 .button{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#2a2f3a;color:#e0e0e0;font-size:13px;font-weight:600;text-decoration:none;transition:background 150ms}
 .button:hover{background:#353b48}#note{font-size:12px}</style>
-<main><h1>Can't reach this page</h1><p><code>${escape(url)}</code></p><p>${escape(description)}</p>${retry}</main>`;
+<main><h1>${escape(title)}</h1><p><code>${escape(url)}</code></p><p>${escape(description)}</p>${retry}</main>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
@@ -1453,6 +1468,9 @@ function makeTabView(isPrivate: boolean) {
       // Built-in PDF viewer.
       plugins: true,
       spellcheck: true,
+      // Like Chrome: sound waits until the user has clicked or pressed a key
+      // in the page (Electron's own default lets everything play at once).
+      autoplayPolicy: 'document-user-activation-required',
       // Private tabs live in a session that is only kept in memory.
       ...(isPrivate ? { partition: PRIVATE_PARTITION } : {}),
     },
@@ -2157,6 +2175,7 @@ function wireTab(tab: Tab) {
             nodeIntegration: false,
             contextIsolation: true,
             sandbox: true,
+            autoplayPolicy: 'document-user-activation-required',
           },
         },
       };
@@ -2171,6 +2190,66 @@ function wireTab(tab: Tab) {
     return { action: 'deny' };
   });
   contents.on('did-create-window', setUpPopup);
+
+  // A page asking "Leave site?" (unsaved changes): Electron shows nothing
+  // by itself and keeps the page, so ask here. Closing the tab is not asked.
+  contents.on('will-prevent-unload', (event) => {
+    const options = {
+      type: 'question' as const,
+      buttons: ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Leave site?',
+      message: 'Leave site?',
+      detail: 'Changes you made may not be saved.',
+    };
+    const choice =
+      window && !window.isDestroyed()
+        ? dialog.showMessageBoxSync(window, options)
+        : dialog.showMessageBoxSync(options);
+    if (choice === 0) event.preventDefault();
+  });
+
+  // A crashed page shows a page of its own (instead of staying blank); a
+  // frozen page asks whether to wait.
+  contents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || tab.view !== view) return;
+    const url = contents.getURL();
+    if (url.startsWith('data:')) return;
+    tab.failedUrl = url;
+    contents
+      .loadURL(
+        errorPage(
+          url,
+          'Something went wrong while showing this page.',
+          null,
+          'This page crashed',
+        ),
+      )
+      .catch(() => {});
+  });
+  contents.on('unresponsive', () => {
+    if (tab.view !== view) return;
+    const site = hostLabel(originOf(contents.getURL())) || 'This page';
+    void ask({
+      kind: 'unresponsive',
+      tabId: tab.id,
+      text: `${site} isn't responding`,
+      actions: [
+        { id: 'wait', label: 'Wait' },
+        { id: 'close', label: 'Close tab' },
+      ],
+    }).then((response) => {
+      if (response.action === 'close') closeTab(tab.id);
+    });
+  });
+  contents.on('responsive', () => {
+    for (const n of notices.filter(
+      (n) => n.tabId === tab.id && n.kind === 'unresponsive',
+    )) {
+      answerNotice(n.id, NO_ANSWER);
+    }
+  });
 
   contents.on('will-navigate', (event, url) => {
     if (isWebUrl(url)) return;

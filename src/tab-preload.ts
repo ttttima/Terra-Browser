@@ -110,6 +110,22 @@ if (
   }
 }
 
+// ---- What websites see of the browser (in the page's own world). Things
+// Electron has no working service behind are removed, so sites use their
+// fallback instead of waiting for an answer that never comes.
+function pageFixes() {
+  const w = window as unknown as Record<string, unknown>;
+  // No payment sheet in Electron: sites show their own card form.
+  delete w.PaymentRequest;
+}
+if (/^https?:$/.test(location.protocol)) {
+  try {
+    contextBridge.executeInMainWorld({ func: pageFixes, args: [] });
+  } catch {
+    // Not available: the page just sees the browser as it is.
+  }
+}
+
 // The dark mode forcer (dark-mode.ts) decides before the first paint.
 initDarkMode(ipcRenderer.sendSync('browser:force-dark-get') === true);
 

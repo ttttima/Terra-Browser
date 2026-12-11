@@ -24,21 +24,23 @@ days), **No** (not possible in Electron, or against Terra's rules).
       can only say yes or no. Fix: for sites with no saved decision, report
       `prompt` / `default` from the page side (`tab-preload.ts`, main
       world). **M**
-- [ ] **1.2 A page with unsaved changes can't be left.** Tested. After one
+- [x] **1.2 A page with unsaved changes can't be left.** Tested. After one
       click on a page that uses `beforeunload` (mail being written, web
       editors, forms), a navigation was refused with no question shown.
       Chrome asks "Leave site?". Reload, Back and the address bar go the
       same way (not each tested). Closing the tab still works. Fix: handle
       `will-prevent-unload` in `wireTab` and ask Leave / Stay. **S**
+      Done: a Leave / Stay question appears (will-prevent-unload in wireTab); Leave goes on, tested with a beforeunload page.
 - [ ] **1.3 No pop-up blocker.** Tested. A page opened two tabs and one
       window with no click at all. Chrome blocks these and shows "Pop-up
       blocked". Fix: in `setWindowOpenHandler`, allow only shortly after a
       click or key press in that tab; otherwise ask in the question bar and
       remember the answer per site. **M**
-- [ ] **1.4 Sound plays by itself.** Tested. `audio.play()` and
+- [x] **1.4 Sound plays by itself.** Tested. `audio.play()` and
       `AudioContext` run with no click. Chrome blocks sound until you
       interact with the page. Fix: the `autoplay-policy` switch set to
       `document-user-activation-required` before the app is ready. **S**
+      Done: tabs use autoplayPolicy document-user-activation-required; sound is blocked until a click (tested).
 - [ ] **1.5 `prompt()` throws an error.** Tested: "prompt() is not
       supported." Chrome shows a text box. Fix: replace `window.prompt` in
       the page with one that asks through Terra. **M**
@@ -46,15 +48,17 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Chrome shows them inside the tab and lets you stop a page that keeps
       showing them. Fix: show them in Terra's own UI, with "don't let this
       page ask again". **M**
-- [ ] **1.7 Sign-in through the browser (FedCM) never answers.** Tested.
+- [x] **1.7 Sign-in through the browser (FedCM) never answers.** Tested.
       `IdentityCredential` exists, but the request hangs with nothing
       shown, so sites that use it for "Sign in with Google" wait forever.
       Fix: turn the `FedCm` feature off so sites fall back to their normal
       sign-in window. **S**
-- [ ] **1.8 Payment Request is broken.** Tested. `PaymentRequest` exists but
+      Done: FedCM switched off with disable-features; the request now rejects at once (tested).
+- [x] **1.8 Payment Request is broken.** Tested. `PaymentRequest` exists but
       `canMakePayment()` throws. Checkout pages that try it first can
       fail. Fix: turn the feature off (`disableBlinkFeatures`) so sites
       show their card form. **S**
+      Done: PaymentRequest is removed from the page in tab-preload.ts (disableBlinkFeatures did not remove it); tested.
 - [ ] **1.9 Bluetooth, USB and serial devices never connect.** Tested. All
       three end in "no device selected". Chrome shows a device list. HID
       (keyboards, mice) already works. Fix: the same picker as
@@ -64,11 +68,12 @@ days), **No** (not possible in Electron, or against Terra's rules).
       `fileSystem` permission (File System Access: editors that save into
       an opened file or folder) isn't in `permissionNames`, so it's denied.
       Fix: add it with its own question. **S**
-- [ ] **1.11 Quiet permissions are denied.** Tested. Keep screen awake,
+- [x] **1.11 Quiet permissions are denied.** Tested. Keep screen awake,
       persistent storage, background sync, motion sensors, storage access
       and local fonts all answer `denied`; `navigator.storage.persist()`
       returns `false`. Chrome allows the first four without asking. Fix:
       add them to `AUTO_ALLOWED`; ask for local fonts. **S**
+      Done: screen-wake-lock, sensors, background-sync and persistent-storage are allowed; storage access and local fonts stay as they are on purpose (storage access would undo third-party cookie blocking). Wake lock and persist() tested.
 - [ ] **1.12 Web push doesn't exist.** Tested: "push service not
       available". Sites can't notify you while their tab is closed.
       Electron has no push service on Windows. Fix: hide `PushManager` so
@@ -116,10 +121,11 @@ days), **No** (not possible in Electron, or against Terra's rules).
       anyway", which routers, NAS boxes and dev servers need. Fix: a
       `certificate-error` page with Go back and Continue for this tab.
       **M**
-- [ ] **2.3 A crashed tab stays blank.** Tested. The tab keeps its title and
+- [x] **2.3 A crashed tab stays blank.** Tested. The tab keeps its title and
       shows nothing. Chrome shows "Aw, Snap" with Reload, and "Page
       unresponsive" with Wait / Close. Fix: `render-process-gone` and
       `unresponsive` in `wireTab`. **S**
+      Done: crashed tabs show a "This page crashed" page with Try again (tested with Page.crash); a frozen page asks Wait / Close tab (not tested, hard to freeze a page).
 - [ ] **2.4 No fallback from https to http.** Code. A typed address always
       becomes `https://`. If the site only has http (`192.168.1.1`, old
       sites) you get an error and must type `http://` yourself; Chrome
