@@ -70,6 +70,14 @@ export interface ExtensionInfo {
   version: string;
   /** data: URL of its icon, or empty. */
   icon: string;
+  /** Turned on (loaded). An off extension stays installed. */
+  enabled: boolean;
+  /** Has an options page. */
+  options: boolean;
+  /** Loaded from a folder on this computer, not from the Chrome Web Store. */
+  unpacked: boolean;
+  /** Its keyboard shortcuts (chrome.commands), shown read-only. */
+  commands: { name: string; description: string; key: string }[];
 }
 
 /**

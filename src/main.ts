@@ -60,11 +60,16 @@ import { confirmIdentity } from './windows-auth';
 import { forgetPrivateDevices, setUpBluetooth, setUpDevices } from './devices';
 import {
   addExtensionTab,
+  extensionCommandFor,
   extensionMenuItems,
   initExtensions,
   listExtensions,
+  loadUnpackedExtension,
+  openExtensionOptions,
   removeExtension,
+  runExtensionCommand,
   selectExtensionTab,
+  setExtensionEnabled,
 } from './extensions';
 import {
   MAX_SAVED_ENTRIES,
@@ -3542,16 +3547,21 @@ function handleShortcut(input: Input): boolean {
   }
   if (recordingBinding) return false;
 
-  const action = actionFor(
-    keyCombo({
-      key: input.key,
-      ctrl: input.control,
-      alt: input.alt,
-      shift: input.shift,
-      meta: input.meta,
-    }),
-  );
-  if (!action) return false;
+  const combo = keyCombo({
+    key: input.key,
+    ctrl: input.control,
+    alt: input.alt,
+    shift: input.shift,
+    meta: input.meta,
+  });
+  const action = actionFor(combo);
+  if (!action) {
+    // A key no Terra action uses may belong to an extension's command.
+    const command = extensionCommandFor(combo);
+    if (!command) return false;
+    runExtensionCommand(command.id, command.name);
+    return true;
+  }
   action();
   return true;
 }
@@ -5198,6 +5208,26 @@ function setUpIpc() {
   handle('terra:extensions', () => listExtensions());
   on('terra:extension-remove', (id) => {
     if (isText(id, 64)) void removeExtension(id);
+  });
+  on('terra:extension-enabled', (id, enabled) => {
+    if (isText(id, 64)) void setExtensionEnabled(id, enabled === true);
+  });
+  on('terra:extension-options', (id) => {
+    if (isText(id, 64)) openExtensionOptions(id);
+  });
+  handle('terra:extension-load-unpacked', async () => {
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Load unpacked extension',
+      message: 'Choose the folder with the extension (it has a manifest.json)',
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    try {
+      return { name: await loadUnpackedExtension(result.filePaths[0]) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
   });
   on('terra:open-web-store', () =>
     createTab('https://chromewebstore.google.com/category/extensions'),

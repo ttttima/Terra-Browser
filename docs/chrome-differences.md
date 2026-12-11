@@ -205,17 +205,31 @@ worth a test with a real extension.
       inside extensions), `nativeMessaging` (password managers talking to
       their desktop app), `downloads`, `history`, `bookmarks`, `sessions`,
       `tabGroups`, `debugger`, `offscreen`, `omnibox`. **L**, one at a time
-- [ ] **4.2 Extension keyboard shortcuts don't work** (`chrome.commands`).
+- [x] **4.2 Extension keyboard shortcuts don't work** (`chrome.commands`).
       **M**
+      Done: chrome.commands works. Each extension's manifest "commands" are read; a key no Terra action uses runs the extension's onCommand (with the active tab), and "\_execute_action" opens its button's popup. chrome.commands.getAll now returns the keys (the library left them empty). Settings, Extensions shows each extension's keys read-only. Tested with a folder extension (key pressed, event reached its service worker, popup opened). Reaches into the library's private ctx (router and store), so a library update needs a recheck.
 - [ ] **4.3 Missing pieces of supported APIs:** `tabs.captureVisibleTab`,
       `tabs.move`, `tabs.duplicate`, `tabs.discard`,
       `contextMenus.update`, `action.enable` / `disable`, notification
       buttons. **M**
+      Blocked: the library's page-side API (its preload) has no
+      `tabs.duplicate`, `tabs.move`, `tabs.captureVisibleTab` or
+      `tabs.discard` at all, and `contextMenus.update`, `action.enable` and
+      `action.disable` are fixed as no-ops there, so Terra's main process
+      has nothing to answer. Supplying them means patching or replacing
+      the library's preload (not done: no patching of node_modules).
+      `commands.onCommand` was the one that could be supplied (see 4.2).
 - [ ] **4.4 Managing them.** Code. Settings can only remove an extension.
       Chrome can also turn one off, open its options, allow it in
       private windows, limit it to some sites, and load one from a folder.
       **M**
+      Partly done: Settings, Extensions: each extension has an on/off switch (unloaded, stays installed, remembered in extensions.json, kept off when an update reloads it), an Options button when it has an options page, and Load unpacked (a folder, kept across restarts; Remove only forgets the folder). Tested with a real Chrome Web Store extension (uBlock Origin Lite: install, off, on, options, remove) and a test folder extension (including off across a restart). Not done: Allow in private tabs (see 4.5) and limiting an extension to some sites.
 - [ ] **4.5 They don't run in private tabs or pop-up windows.** Code.
+      Blocked: electron-chrome-extensions says Electron doesn't support
+      extensions in non-persistent (private) sessions, so there is no
+      second session to switch on. Private tabs stay without extensions,
+      like Chrome's default, and there is no "Allow in private tabs"
+      switch. Pop-up windows were not looked at.
 
 ## 5. Browser features Chrome has and Terra doesn't
 

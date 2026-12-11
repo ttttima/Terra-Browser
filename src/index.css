@@ -2738,3 +2738,16 @@ body.split-dragging * {
 body:not(.platform-win32) #windows-sign-in-row {
   display: none;
 }
+
+/* Settings, Extensions: the two buttons in the card title. */
+.card-title-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* An extension that is switched off. */
+.list-row.off .tab-icon,
+.list-row.off .letter-badge {
+  opacity: 0.5;
+}

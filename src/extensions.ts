@@ -20,7 +20,9 @@ import {
   installChromeWebStore,
   uninstallExtension,
 } from 'electron-chrome-web-store';
+import fs from 'node:fs';
 import path from 'node:path';
+import { isText, readJson, saveSoon } from './library';
 import type { ExtensionInfo } from './shared';
 
 export interface ExtensionHooks {
@@ -45,6 +47,49 @@ export interface ExtensionHooks {
 
 let extensions: ElectronChromeExtensions | null = null;
 let ses: Session | null = null;
+let hooks: ExtensionHooks | null = null;
+
+/** An extension that is switched off: installed, but not loaded. */
+interface OffExtension {
+  id: string;
+  name: string;
+  version: string;
+  /** Where to load it from when it is switched on again. */
+  path: string;
+  icon: string;
+  unpacked: boolean;
+}
+
+/** What is kept about extensions between runs (extensions.json). */
+const saved: { off: OffExtension[]; unpacked: string[] } = {
+  off: [],
+  unpacked: [],
+};
+
+function loadSaved() {
+  const data = readJson('extensions.json') as Partial<typeof saved> | null;
+  saved.off = Array.isArray(data?.off)
+    ? data.off.filter(
+        (e): e is OffExtension =>
+          !!e &&
+          isText(e.id, 64) &&
+          isText(e.name, 512) &&
+          isText(e.version, 64) &&
+          isText(e.path, 1024) &&
+          isText(e.icon, 200_000) &&
+          typeof e.unpacked === 'boolean',
+      )
+    : [];
+  saved.unpacked = Array.isArray(data?.unpacked)
+    ? data.unpacked.filter((p): p is string => isText(p, 1024))
+    : [];
+}
+
+const persist = () => saveSoon('extensions.json', () => saved);
+
+const isOff = (id: string) => saved.off.some((e) => e.id === id);
+/** Set while Terra itself loads an extension that was switched on. */
+let enabling = false;
 /**
  * Set while Terra itself tells the library about tabs. The library then
  * calls selectTab back on its own (it takes every newly added page for the
@@ -54,23 +99,40 @@ let ses: Session | null = null;
  */
 let fromTerra = false;
 
-export async function initExtensions(hooks: ExtensionHooks) {
+export async function initExtensions(extensionHooks: ExtensionHooks) {
+  hooks = extensionHooks;
+  loadSaved();
   ses = session.defaultSession;
   ElectronChromeExtensions.handleCRXProtocol(ses);
   extensions = new ElectronChromeExtensions({
     session: ses,
     createTab: async (details) => {
-      const created = hooks.createTab(details.url, details.active !== false);
+      const created = extensionHooks.createTab(
+        details.url,
+        details.active !== false,
+      );
       if (!created) throw new Error('Could not open a tab');
       return created;
     },
     selectTab: (contents) => {
-      if (!fromTerra) hooks.selectTab(contents);
+      if (!fromTerra) extensionHooks.selectTab(contents);
     },
-    removeTab: (contents) => hooks.removeTab(contents),
+    removeTab: (contents) => extensionHooks.removeTab(contents),
   });
-  ses.extensions.on('extension-loaded', hooks.changed);
-  ses.extensions.on('extension-unloaded', hooks.changed);
+  const changed = () => {
+    rebuildCommandKeys();
+    extensionHooks.changed();
+  };
+  ses.extensions.on('extension-loaded', (_event, extension) => {
+    // A switched-off extension that an update loaded again goes off again.
+    if (!enabling && isOff(extension.id)) {
+      ses?.extensions.removeExtension(extension.id);
+      return;
+    }
+    changed();
+  });
+  ses.extensions.on('extension-unloaded', changed);
+  provideCommands();
   await installChromeWebStore({
     session: ses,
     beforeInstall: async ({ localizedName, manifest, frame }) => {
@@ -81,10 +143,39 @@ export async function initExtensions(hooks: ExtensionHooks) {
       ];
       const ok =
         !!from &&
-        (await hooks.confirmInstall(localizedName, permissions, from));
+        (await extensionHooks.confirmInstall(localizedName, permissions, from));
       return { action: ok ? 'allow' : 'deny' };
     },
   });
+  // Extensions loaded from folders, then the ones switched off.
+  for (const dir of saved.unpacked) {
+    try {
+      await loadFrom(dir);
+    } catch (error) {
+      console.error(`Could not load the extension in ${dir}:`, error);
+    }
+  }
+  for (const ext of ses.extensions.getAllExtensions()) {
+    if (isOff(ext.id)) ses.extensions.removeExtension(ext.id);
+  }
+  rebuildCommandKeys();
+  extensionHooks.changed();
+}
+
+/** Loads an extension and starts its service worker, like a normal start. */
+async function loadFrom(dir: string) {
+  if (!ses) throw new Error('Extensions are not ready');
+  const extension = await ses.extensions.loadExtension(dir);
+  const manifest = extension.manifest as {
+    manifest_version?: number;
+    background?: { service_worker?: string };
+  };
+  if (manifest.manifest_version === 3 && manifest.background?.service_worker) {
+    await ses.serviceWorkers
+      .startWorkerForScope(`chrome-extension://${extension.id}`)
+      .catch(() => {});
+  }
+  return extension;
 }
 
 const webContentsOf = (frame: Electron.WebFrameMain) =>
@@ -131,18 +222,262 @@ export function extensionMenuItems(
   return extensions.getContextMenuItems(contents, params);
 }
 
+// ---------------------------------------------------------------- shortcuts
+
+interface Command {
+  name: string;
+  description: string;
+  /** As the extension wrote it, for chrome.commands.getAll. */
+  shortcut: string;
+  /** In Terra's key format (Ctrl+Alt+Shift+Key), '' when it has none. */
+  combo: string;
+}
+
+const KEY_NAMES: Record<string, string> = {
+  Comma: ',',
+  Period: '.',
+  Space: 'Space',
+  Up: 'ArrowUp',
+  Down: 'ArrowDown',
+  Left: 'ArrowLeft',
+  Right: 'ArrowRight',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Home: 'Home',
+  End: 'End',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Tab: 'Tab',
+};
+
+/** "Ctrl+Shift+Y" (an extension's suggested key) as Terra writes keys. */
+function comboOf(shortcut: string): string {
+  const parts = shortcut.split('+').map((p) => p.trim());
+  const key = parts.pop() ?? '';
+  const has = (name: string) => parts.includes(name);
+  const known =
+    /^[A-Z0-9]$/i.test(key) ||
+    /^F([1-9]|1[0-2])$/.test(key) ||
+    key in KEY_NAMES;
+  if (!known) return '';
+  return [
+    (has('Ctrl') || has('Command')) && 'Ctrl',
+    has('Alt') && 'Alt',
+    has('Shift') && 'Shift',
+    KEY_NAMES[key] ?? key.toUpperCase(),
+  ]
+    .filter(Boolean)
+    .join('+');
+}
+
+function commandsOf(manifest: Record<string, unknown>): Command[] {
+  const raw = manifest.commands;
+  if (!raw || typeof raw !== 'object') return [];
+  return Object.entries(raw as Record<string, unknown>).flatMap(
+    ([name, details]) => {
+      const d = (details ?? {}) as {
+        description?: unknown;
+        suggested_key?: { default?: unknown; windows?: unknown };
+      };
+      const key = d.suggested_key;
+      const raw = key?.windows ?? key?.default;
+      const shortcut = typeof raw === 'string' ? raw : '';
+      return [
+        {
+          name,
+          description: typeof d.description === 'string' ? d.description : '',
+          shortcut,
+          combo: shortcut ? comboOf(shortcut) : '',
+        },
+      ];
+    },
+  );
+}
+
+/** The parts of electron-chrome-extensions that Terra reaches into. */
+interface Internals {
+  router: {
+    sendEvent: (id: string, event: string, ...args: unknown[]) => void;
+    handle: (
+      name: string,
+      callback: (event: { extension: Electron.Extension }) => unknown,
+    ) => void;
+    getHandler: (name: string) => {
+      callback: (event: unknown, ...args: unknown[]) => unknown;
+    };
+  };
+  store: {
+    tabDetailsCache: Map<number, unknown>;
+    getActiveTabOfCurrentWindow: () => WebContents | undefined;
+  };
+}
+const internals = () =>
+  (extensions as unknown as { ctx?: Internals } | null)?.ctx ?? null;
+
+/** chrome.commands.getAll: the library leaves the keys empty. */
+function provideCommands() {
+  internals()?.router.handle('commands.getAll', ({ extension }) =>
+    commandsOf(extension.manifest as Record<string, unknown>).map((c) => ({
+      name: c.name,
+      description: c.description,
+      shortcut: c.shortcut,
+    })),
+  );
+}
+
+/** Which key runs which command of which extension. */
+let commandKeys = new Map<string, { id: string; name: string }>();
+
+function rebuildCommandKeys() {
+  const keys = new Map<string, { id: string; name: string }>();
+  for (const ext of ses?.extensions.getAllExtensions() ?? []) {
+    for (const c of commandsOf(ext.manifest as Record<string, unknown>)) {
+      if (c.combo && !keys.has(c.combo))
+        keys.set(c.combo, { id: ext.id, name: c.name });
+    }
+  }
+  commandKeys = keys;
+}
+
+/** The extension command a key press belongs to, if any. */
+export const extensionCommandFor = (combo: string) =>
+  commandKeys.get(combo) ?? null;
+
+/** Runs an extension's command: its onCommand event, or its button. */
+export function runExtensionCommand(id: string, name: string) {
+  const inner = internals();
+  const ext = ses?.extensions.getExtension(id);
+  if (!inner || !ext) return;
+  if (/^_execute_(action|browser_action|page_action)$/.test(name)) {
+    try {
+      void inner.router
+        .getHandler('browserAction.openPopup')
+        .callback({ type: 'frame', sender: null, extension: ext }, {});
+    } catch {
+      // The extension has no button.
+    }
+    return;
+  }
+  const tab = inner.store.getActiveTabOfCurrentWindow();
+  const details = tab ? inner.store.tabDetailsCache.get(tab.id) : undefined;
+  inner.router.sendEvent(id, 'commands.onCommand', name, details);
+}
+
+// ---------------------------------------------------------------- list
+
 /** The installed extensions, for Settings. */
 export function listExtensions(): ExtensionInfo[] {
   if (!ses) return [];
-  return ses.extensions
-    .getAllExtensions()
-    .map((ext) => ({
-      id: ext.id,
+  const on: ExtensionInfo[] = ses.extensions.getAllExtensions().map((ext) => ({
+    id: ext.id,
+    name: ext.name,
+    version: ext.version,
+    icon: iconOf(ext),
+    enabled: true,
+    options: optionsPage(ext) !== '',
+    unpacked: saved.unpacked.some((p) => samePath(p, ext.path)),
+    commands: commandsOf(ext.manifest as Record<string, unknown>).map((c) => ({
+      name: c.name,
+      description: c.description,
+      key: c.shortcut,
+    })),
+  }));
+  const off: ExtensionInfo[] = saved.off.map((e) => ({
+    id: e.id,
+    name: e.name,
+    version: e.version,
+    icon: e.icon,
+    enabled: false,
+    options: false,
+    unpacked: e.unpacked,
+    commands: [],
+  }));
+  return [...on, ...off].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const samePath = (a: string, b: string) =>
+  path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+/** The page of an extension's options, relative to the extension, or ''. */
+function optionsPage(ext: Electron.Extension) {
+  const m = ext.manifest as {
+    options_ui?: { page?: unknown };
+    options_page?: unknown;
+  };
+  const page = m.options_ui?.page ?? m.options_page;
+  return typeof page === 'string' ? page.replace(/^\/+/, '') : '';
+}
+
+/** Opens an extension's options page in a tab. */
+export function openExtensionOptions(id: string) {
+  const ext = ses?.extensions.getExtension(id);
+  const page = ext && optionsPage(ext);
+  if (ext && page)
+    hooks?.createTab(`chrome-extension://${ext.id}/${page}`, true);
+}
+
+/** Switches an extension off (unload, keep installed) or on again. */
+export async function setExtensionEnabled(id: string, enabled: boolean) {
+  if (!ses) return;
+  if (!enabled) {
+    const ext = ses.extensions.getExtension(id);
+    if (!ext || isOff(id)) return;
+    saved.off.push({
+      id,
       name: ext.name,
       version: ext.version,
+      path: ext.path,
       icon: iconOf(ext),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+      unpacked: saved.unpacked.some((p) => samePath(p, ext.path)),
+    });
+    persist();
+    ses.extensions.removeExtension(id);
+    hooks?.changed();
+    return;
+  }
+  const off = saved.off.find((e) => e.id === id);
+  if (!off) return;
+  saved.off = saved.off.filter((e) => e.id !== id);
+  persist();
+  enabling = true;
+  try {
+    await loadFrom(newestFolder(off));
+  } catch (error) {
+    console.error(`Could not switch ${off.name} on:`, error);
+    saved.off.push(off);
+    persist();
+  } finally {
+    enabling = false;
+    hooks?.changed();
+  }
+}
+
+/** Where an off extension loads from; web store updates change the folder. */
+function newestFolder(off: OffExtension) {
+  if (fs.existsSync(path.join(off.path, 'manifest.json'))) return off.path;
+  const dir = path.dirname(off.path);
+  try {
+    const latest = fs
+      .readdirSync(dir)
+      .filter((name) => fs.existsSync(path.join(dir, name, 'manifest.json')))
+      .sort()
+      .pop();
+    if (latest) return path.join(dir, latest);
+  } catch {
+    // Gone: loading fails and it stays off.
+  }
+  return off.path;
+}
+
+/** "Load unpacked": loads an extension from a folder and keeps it. */
+export async function loadUnpackedExtension(dir: string) {
+  if (!fs.existsSync(path.join(dir, 'manifest.json'))) {
+    throw new Error('That folder has no manifest.json');
+  }
+  const ext = await loadFrom(dir);
+  if (!saved.unpacked.some((p) => samePath(p, dir))) saved.unpacked.push(dir);
+  persist();
+  return ext.name;
 }
 
 function iconOf(ext: Electron.Extension) {
@@ -162,6 +497,23 @@ function iconOf(ext: Electron.Extension) {
 }
 
 export async function removeExtension(id: string) {
-  if (!ses || !ses.extensions.getExtension(id)) return;
+  if (!ses) return;
+  const off = saved.off.find((e) => e.id === id);
+  const ext = ses.extensions.getExtension(id);
+  const folder = off?.path ?? ext?.path ?? '';
+  const unpacked =
+    off?.unpacked ?? saved.unpacked.some((p) => samePath(p, folder));
+  if (unpacked) {
+    // Only forget it: the folder is the user's own.
+    saved.unpacked = saved.unpacked.filter((p) => !samePath(p, folder));
+    saved.off = saved.off.filter((e) => e.id !== id);
+    persist();
+    if (ext) ses.extensions.removeExtension(id);
+    hooks?.changed();
+    return;
+  }
+  saved.off = saved.off.filter((e) => e.id !== id);
+  persist();
   await uninstallExtension(id, { session: ses });
+  hooks?.changed();
 }
