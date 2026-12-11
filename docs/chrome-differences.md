@@ -63,15 +63,17 @@ days), **No** (not possible in Electron, or against Terra's rules).
       fail. Fix: turn the feature off (`disableBlinkFeatures`) so sites
       show their card form. **S**
       Done: PaymentRequest is removed from the page in tab-preload.ts (disableBlinkFeatures did not remove it); tested.
-- [ ] **1.9 Bluetooth, USB and serial devices never connect.** Tested. All
+- [x] **1.9 Bluetooth, USB and serial devices never connect.** Tested. All
       three end in "no device selected". Chrome shows a device list. HID
       (keyboards, mice) already works. Fix: the same picker as
       `devices.ts` for `select-bluetooth-device`, `select-usb-device` and
       `select-serial-port`. **M**
-- [ ] **1.10 Web apps can't save back to your files.** Code. The
+      Done: USB, serial and Bluetooth now use the same question-bar picker as HID (devices.ts shares one pickDevice; USB and serial choices are remembered per site and device and shown on the Privacy page; Bluetooth asks every time and has a pairing PIN question). Tested on this PC: each lists its real devices and Cancel rejects the page's promise. Connecting to a real device and the Bluetooth PIN step were not tested.
+- [x] **1.10 Web apps can't save back to your files.** Code. The
       `fileSystem` permission (File System Access: editors that save into
       an opened file or folder) isn't in `permissionNames`, so it's denied.
       Fix: add it with its own question. **S**
+      Done: pages can now save into a file they got from showSaveFilePicker (tested: file written). Electron only asks the permission check here (no request, so no question), so a page with a file handle may write to it without asking; Chrome would also re-ask for handles kept from an earlier visit.
 - [x] **1.11 Quiet permissions are denied.** Tested. Keep screen awake,
       persistent storage, background sync, motion sensors, storage access
       and local fonts all answer `denied`; `navigator.storage.persist()`

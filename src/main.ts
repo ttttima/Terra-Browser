@@ -49,7 +49,7 @@ import {
   revealPassword,
   saveLogin,
 } from './passwords';
-import { forgetPrivateDevices, setUpDevices } from './devices';
+import { forgetPrivateDevices, setUpBluetooth, setUpDevices } from './devices';
 import {
   addExtensionTab,
   extensionMenuItems,
@@ -2233,6 +2233,7 @@ function wireTab(tab: Tab) {
     return { action: 'deny' };
   });
   contents.on('did-create-window', (popup) => setUpPopup(popup, tab));
+  setUpBluetooth(contents, tab.id);
 
   // A page asking "Leave site?" (unsaved changes): Electron shows nothing
   // by itself and keeps the page, so ask here. Closing the tab is not asked.
@@ -3088,12 +3089,48 @@ function rememberDecision(
   else setPermission(origin, name, decision);
 }
 
+/** Sites allowed to write to files until Terra closes ("private origin"). */
+const fileSites = new Set<string>();
+
 /** Permissions, screen sharing and ad blocking for a session. */
 function setUpSession(ses: Session, isPrivate: boolean) {
   signInHeaders(ses);
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (AUTO_ALLOWED.has(permission)) return callback(true);
     const origin = originOf(details.requestingUrl || contents.getURL());
+    // Files a page saves to (File System Access, e.g. an online editor):
+    // reading what the user just picked is fine; writing asks once per
+    // site, until Terra closes.
+    if (permission === 'fileSystem') {
+      const info = details as {
+        fileAccessType?: string;
+        filePath?: string;
+        isDirectory?: boolean;
+      };
+      const site = originOf(details.requestingUrl || contents.getURL());
+      if (!site) return callback(false);
+      if (info.fileAccessType !== 'writable') return callback(true);
+      const key = `${isPrivate} ${site}`;
+      if (fileSites.has(key)) return callback(true);
+      const tab = tabOwning(contents);
+      if (!tab) return callback(false);
+      const name = info.filePath ? path.basename(info.filePath) : '';
+      void ask({
+        kind: 'file-system',
+        tabId: tab.id,
+        text: `${hostLabel(site)} wants to edit ${
+          name ? `“${name}”` : info.isDirectory ? 'a folder' : 'a file'
+        }`,
+        actions: [
+          { id: 'allow', label: 'Allow' },
+          { id: 'block', label: 'Block' },
+        ],
+      }).then((response) => {
+        if (response.action === 'allow') fileSites.add(key);
+        callback(response.action === 'allow');
+      });
+      return;
+    }
     // Screen sharing asks once, in its own picker (setDisplayMediaRequestHandler).
     if (permission === 'display-capture') {
       return callback(
@@ -3141,8 +3178,19 @@ function setUpSession(ses: Session, isPrivate: boolean) {
           decisionFor(isPrivate, origin, 'display-capture') !== 'block'
         );
       }
+      // Electron only asks here (not in the request handler) when a page
+      // saves to a file: it has one only because the user picked it in the
+      // file dialog, so a page that has a handle may write to it, as in
+      // Chrome the same visit.
+      if (permission === 'fileSystem') return !!origin;
       // Only lets the site ask: each device is checked on its own (devices.ts).
-      if (permission === 'hid') return !!origin;
+      if (
+        permission === 'hid' ||
+        permission === 'usb' ||
+        permission === 'serial'
+      ) {
+        return !!origin;
+      }
       const names = permissionNames(
         permission,
         details as { mediaType?: string },
@@ -3206,6 +3254,7 @@ function setUpSession(ses: Session, isPrivate: boolean) {
       const contents = allWebContents.fromFrame(frame);
       return tabOwning(contents)?.id ?? null;
     },
+    tabOfContents: (contents) => tabOwning(contents)?.id ?? null,
     ask,
     update: updateNotice,
   });
