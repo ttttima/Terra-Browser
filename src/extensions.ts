@@ -45,6 +45,14 @@ export interface ExtensionHooks {
 
 let extensions: ElectronChromeExtensions | null = null;
 let ses: Session | null = null;
+/**
+ * Set while Terra itself tells the library about tabs. The library then
+ * calls selectTab back on its own (it takes every newly added page for the
+ * active tab), and following that would switch to and load tabs nobody
+ * opened: every restored tab at start, every tab put to sleep. Only an
+ * extension's own request (chrome.tabs.update / create) may switch tabs.
+ */
+let fromTerra = false;
 
 export async function initExtensions(hooks: ExtensionHooks) {
   ses = session.defaultSession;
@@ -56,7 +64,9 @@ export async function initExtensions(hooks: ExtensionHooks) {
       if (!created) throw new Error('Could not open a tab');
       return created;
     },
-    selectTab: (contents) => hooks.selectTab(contents),
+    selectTab: (contents) => {
+      if (!fromTerra) hooks.selectTab(contents);
+    },
     removeTab: (contents) => hooks.removeTab(contents),
   });
   ses.extensions.on('extension-loaded', hooks.changed);
@@ -80,16 +90,36 @@ export async function initExtensions(hooks: ExtensionHooks) {
 const webContentsOf = (frame: Electron.WebFrameMain) =>
   webContents.fromFrame(frame) ?? null;
 
-/** A tab's page: extensions see it in chrome.tabs. */
-export function addExtensionTab(contents: WebContents, window: BaseWindow) {
+/**
+ * A tab's page: extensions see it in chrome.tabs. `shown` is the page on
+ * screen, which stays the active tab for extensions.
+ */
+export function addExtensionTab(
+  contents: WebContents,
+  window: BaseWindow,
+  shown: WebContents | null,
+) {
   if (!extensions || contents.session !== ses) return;
-  extensions.addTab(contents, window);
+  fromTerra = true;
+  try {
+    extensions.addTab(contents, window);
+    if (shown && shown !== contents && shown.session === ses) {
+      extensions.selectTab(shown);
+    }
+  } finally {
+    fromTerra = false;
+  }
 }
 
 /** The tab on screen changed. */
 export function selectExtensionTab(contents: WebContents) {
   if (!extensions || contents.session !== ses) return;
-  extensions.selectTab(contents);
+  fromTerra = true;
+  try {
+    extensions.selectTab(contents);
+  } finally {
+    fromTerra = false;
+  }
 }
 
 /** Extension items for a page's right-click menu. */

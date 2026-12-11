@@ -1956,7 +1956,9 @@ function updateForcedDarkAll() {
 function wireTab(tab: Tab) {
   const view = tab.view;
   const contents = view.webContents;
-  if (window && !tab.isPrivate) addExtensionTab(contents, window);
+  if (window && !tab.isPrivate) {
+    addExtensionTab(contents, window, activeContents());
+  }
   const isActive = () => tab.id === activeTabId;
 
   // Split view: clicking into one of the two pages (or tabbing into it)
