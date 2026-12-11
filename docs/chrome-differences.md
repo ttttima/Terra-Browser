@@ -237,7 +237,9 @@ worth a test with a real extension.
 - [ ] **5.4 Address bar.** Code. Four fixed search engines: no custom ones
       and no site search (`yt` + Tab). No "Paste and go". `chrome://`
       pages (`chrome://gpu`, `chrome://version`) become a search. **M**
+      Partly done: Settings, Navigation: Search engines you added (name, keyword, address with %s, up to 20). Typing the keyword and Tab or Space puts a "Search <name>" chip in the address bar; "loc cats" + Enter also works. chrome:// pages that open in Electron (gpu, media-internals, webrtc-internals, accessibility, process-internals, histograms, serviceworker-internals, indexeddb-internals, blob-internals, network-errors, quota-internals, tracing, ukm) open as pages; version, flags, net-internals, inspect and others fail in Electron and stay searches. Right-click the address bar: Cut, Copy, Paste, Paste and go, Select all (native menu, built and typechecked but not clicked in the test). Keyword search and chip tested.
 - [ ] **5.5 No certificate viewer** for the open site. Code. **S**
+      Partly done: site menu has "Certificate…" for https pages: a message box with issued to, issued by, valid from and until, and the SHA-256 fingerprint (kept from ses.setCertificateVerifyProc, which hands everything on to normal checking; https and bad-certificate pages still behave). The menu and box are native windows and could not be clicked in the test.
 - [ ] **5.6 Printing uses the Windows dialog.** Code. Chrome has its own
       preview with "Save as PDF". **M**
 - [ ] **5.7 No Translate.** Code. A translation service would send page
@@ -249,6 +251,7 @@ worth a test with a real extension.
       Chrome has it on Windows; Electron doesn't. **M**
 - [ ] **5.10 Bookmarks.** Code. One level of folders (Chrome nests them),
       and no import from or export to a bookmarks HTML file. **M**
+      Partly done: Bookmarks page: Import and Export buttons for a bookmarks HTML file (Netscape format). Deeper folders are flattened to "Work / Docs". The reader and writer were tested on sample files (nesting, entities, bad links); the file dialogs could not be driven in the test.
 - [ ] **5.11 Importing from another browser** brings bookmarks and history
       only: no passwords (CSV by hand), sign-ins, extensions or search
       engines. Code. **M**
@@ -258,12 +261,14 @@ worth a test with a real extension.
 - [ ] **5.13 Right-click menu.** Code. Missing: Open link in new window,
       Copy link to highlight, Copy video address, Copy video frame,
       Reload frame, Emoji. **S** each
+      Partly done: right-click menu: Copy video / audio address, Copy link to highlight (text fragment) for selected text, Reload frame inside frames, Emoji in text fields (app.showEmojiPanel, Windows and macOS). Not added: Open link in new window, Copy video frame. Native menus, built and typechecked but not clicked in the test.
 - [ ] **5.14 Profiles and sync.** Code. Spaces share one set of cookies and
       sign-ins; Chrome profiles are separate. Sync between devices is
       **No** by Terra's rule that data stays on the computer; separate
       sign-ins per space would be **L**.
-- [ ] **5.15 History** keeps the last 10,000 pages; Chrome keeps 90 days.
+- [x] **5.15 History** keeps the last 10,000 pages; Chrome keeps 90 days.
       Code. **S**
+      Done: history keeps 90 days (cap 100,000). Tested with a seeded file of 30,000 entries over 120 days: the 7,500 older than 90 days were dropped on start and the page list loaded 22,501 entries in 29 ms.
 
 ## 6. Checked and the same as Chrome (nothing to do)
 

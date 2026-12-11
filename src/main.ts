@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   Menu,
+  clipboard,
   components,
   desktopCapturer,
   dialog,
@@ -18,12 +19,15 @@ import {
   type Session,
   type WebContents,
 } from 'electron';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { attachAdblock, initAdblock } from './adblock';
 import {
+  exportBookmarksHtml,
   getBookmarks,
+  importBookmarksHtml,
   initBookmarks,
   isBookmarked,
   removeBookmark,
@@ -150,6 +154,7 @@ import {
   CLEAR_RANGES,
   type Bindings,
   type ClearOptions,
+  type CustomEngine,
   type CustomBinding,
   type DefaultBrowserState,
   type GoogleAccount,
@@ -416,6 +421,45 @@ function saveSettings() {
   }
 }
 
+/** Up to 20 added search engines: a name, a one-word keyword, an address with %s. */
+function sanitizeEngines(value: unknown): CustomEngine[] {
+  if (!Array.isArray(value)) return [];
+  const result: CustomEngine[] = [];
+  const used = new Set<string>();
+  for (const item of value.slice(0, 20)) {
+    if (!item || typeof item !== 'object') continue;
+    const { id, name, keyword, url } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[a-z0-9]{1,16}$/.test(id)) continue;
+    // Half-filled rows are kept while the user is still typing them.
+    const clean =
+      typeof keyword === 'string'
+        ? keyword.trim().toLowerCase().replace(/\s+/g, '').slice(0, 20)
+        : '';
+    if (clean && used.has(clean)) continue;
+    if (clean) used.add(clean);
+    result.push({
+      id,
+      name: typeof name === 'string' ? name.trim().slice(0, 40) : '',
+      keyword: clean,
+      url: typeof url === 'string' ? url.trim().slice(0, 2048) : '',
+    });
+  }
+  return result;
+}
+
+/** The address for a search with an added engine, or null if it is not usable. */
+function engineUrl(engine: CustomEngine, text: string) {
+  if (!engine.keyword || !engine.url.includes('%s')) return null;
+  try {
+    const parsed = new URL(engine.url.replace('%s', encodeURIComponent(text)));
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** "en-US, pl": language codes only, at most eight; "" = follow Windows. */
 function cleanLanguages(value: unknown) {
   if (typeof value !== 'string') return '';
@@ -488,6 +532,7 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     startup: value.startup === 'newTab' ? 'newTab' : 'restore',
     searchSuggestions: value.searchSuggestions === true,
     blockAds: value.blockAds !== false,
+    customEngines: sanitizeEngines(value.customEngines),
     blockThirdPartyCookies: value.blockThirdPartyCookies === true,
     sendGpc: value.sendGpc === true,
     secureDns: value.secureDns !== false,
@@ -623,6 +668,26 @@ function isWebUrl(url: string) {
  * Turns whatever the user typed into a URL to load. Text that isn't a URL
  * becomes a search, unless allowSearch is false.
  */
+/**
+ * chrome:// pages that open in Electron (tested one by one: version, flags,
+ * net-internals, inspect, crashes and others fail, so they stay searches).
+ */
+const INTERNAL_PAGES = new Set([
+  'gpu',
+  'media-internals',
+  'webrtc-internals',
+  'accessibility',
+  'process-internals',
+  'histograms',
+  'serviceworker-internals',
+  'indexeddb-internals',
+  'blob-internals',
+  'network-errors',
+  'quota-internals',
+  'tracing',
+  'ukm',
+]);
+
 function toUrl(input: string, allowSearch = true): string | null {
   const value = input.trim();
   if (!value) return null;
@@ -637,6 +702,23 @@ function toUrl(input: string, allowSearch = true): string | null {
     }
   }
   if (/^view-source:https?:\/\//i.test(value)) return value;
+
+  // Pages of the browser engine itself (chrome://gpu, chrome://version).
+  const internal = /^chrome:\/\/([a-z-]+)\/?$/i.exec(value);
+  if (internal && INTERNAL_PAGES.has(internal[1].toLowerCase())) {
+    return `chrome://${internal[1].toLowerCase()}/`;
+  }
+
+  // "yt cats": an added search engine's keyword, a space, the words.
+  if (allowSearch) {
+    const [word, ...rest] = value.split(/\s+/);
+    const engine = settings.customEngines.find(
+      (e) => e.keyword === word.toLowerCase(),
+    );
+    const found =
+      engine && rest.length ? engineUrl(engine, rest.join(' ')) : null;
+    if (found) return found;
+  }
 
   let candidate: string;
   if (isWebUrl(value)) {
@@ -3625,7 +3707,61 @@ function rememberDecision(
 const fileSites = new Set<string>();
 
 /** Permissions, screen sharing and ad blocking for a session. */
+/** The certificate each host showed last, for the site menu's Certificate. */
+const siteCertificates = new Map<string, crypto.X509Certificate>();
+
+function rememberCertificate(host: string, pem: string) {
+  try {
+    siteCertificates.delete(host);
+    siteCertificates.set(host, new crypto.X509Certificate(pem));
+    // Keep the newest 300 hosts.
+    if (siteCertificates.size > 300) {
+      siteCertificates.delete(siteCertificates.keys().next().value as string);
+    }
+  } catch {
+    // A certificate Node can't read: nothing to show for it.
+  }
+}
+
+/** Who a certificate was issued to or by: its common name or organization. */
+function certName(field: string) {
+  const parts = Object.fromEntries(
+    field.split('\n').map((line) => {
+      const at = line.indexOf('=');
+      return [line.slice(0, at), line.slice(at + 1)];
+    }),
+  );
+  return parts.CN || parts.O || field.replace(/\n/g, ', ');
+}
+
+function showCertificate(host: string) {
+  const cert = siteCertificates.get(host);
+  if (!window) return;
+  void dialog.showMessageBox(window, {
+    type: 'none',
+    title: 'Certificate',
+    message: cert ? `Certificate for ${host}` : `No certificate for ${host}`,
+    detail: cert
+      ? [
+          `Issued to: ${certName(cert.subject)}`,
+          `Issued by: ${certName(cert.issuer)}`,
+          `Valid from: ${new Date(cert.validFrom).toLocaleString()}`,
+          `Valid until: ${new Date(cert.validTo).toLocaleString()}`,
+          '',
+          'SHA-256 fingerprint:',
+          cert.fingerprint256,
+        ].join('\n')
+      : "Terra has not seen this site's certificate yet. Reload the page.",
+    buttons: ['OK'],
+  });
+}
+
 function setUpSession(ses: Session, isPrivate: boolean) {
+  // Normal checking; only keeps a copy of each site's certificate to show.
+  ses.setCertificateVerifyProc((request, callback) => {
+    rememberCertificate(request.hostname, request.certificate.data);
+    callback(-3);
+  });
   signInHeaders(ses, isPrivate);
   setUpResponseHeaders(ses, isPrivate);
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -4199,6 +4335,12 @@ function showSiteMenu(x: number, y: number) {
       },
       { label: 'Site permissions…', click: () => showPanelPage('privacy') },
     );
+    if (/^https:/i.test(url)) {
+      items.splice(1, 0, {
+        label: 'Certificate…',
+        click: () => showCertificate(new URL(url).hostname),
+      });
+    }
   }
   Menu.buildFromTemplate(items).popup({
     window,
@@ -5076,6 +5218,38 @@ function setUpIpc() {
   });
 
   // Import from other browsers.
+  // Bookmarks as an HTML file (the format every browser imports and exports).
+  handle('terra:bookmarks-import-file', async () => {
+    if (!window) return null;
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Import bookmarks',
+      properties: ['openFile'],
+      filters: [{ name: 'Bookmarks (HTML)', extensions: ['html', 'htm'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    try {
+      const file = result.filePaths[0];
+      if (fs.statSync(file).size > 64 * 1024 * 1024) return -1;
+      return importBookmarksHtml(fs.readFileSync(file, 'utf-8'));
+    } catch {
+      return -1;
+    }
+  });
+  handle('terra:bookmarks-export-file', async () => {
+    if (!window) return null;
+    const result = await dialog.showSaveDialog(window, {
+      title: 'Export bookmarks',
+      defaultPath: path.join(app.getPath('documents'), 'bookmarks.html'),
+      filters: [{ name: 'Bookmarks (HTML)', extensions: ['html'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    try {
+      fs.writeFileSync(result.filePath, exportBookmarksHtml());
+      return getBookmarks().length;
+    } catch {
+      return -1;
+    }
+  });
   handle('terra:import-sources', () => importSources());
   handle('terra:import', (id) => (isText(id, 32) ? importFrom(id) : null));
 
@@ -5098,6 +5272,23 @@ function setUpIpc() {
     if (typeof x === 'number' && typeof y === 'number') showSiteMenu(x, y);
   });
   on('terra:zoom-reset', () => changeZoom(null));
+  // Right-click in the address bar: editing commands, plus Paste and go.
+  on('terra:address-menu', async (hasSelection) => {
+    if (!window) return;
+    const text = (await clipboard.readText()).trim();
+    Menu.buildFromTemplate([
+      { label: 'Cut', role: 'cut', enabled: hasSelection === true },
+      { label: 'Copy', role: 'copy', enabled: hasSelection === true },
+      { label: 'Paste', role: 'paste', enabled: text !== '' },
+      {
+        label: 'Paste and go',
+        enabled: text !== '' && text.length < 4096,
+        click: () => navigate(text.split(/\r?\n/)[0]),
+      },
+      { type: 'separator' },
+      { label: 'Select all', role: 'selectAll' },
+    ]).popup({ window });
+  });
   on('terra:open-file', () => void openFileDialog());
   on('terra:open-paths', (paths) => {
     if (Array.isArray(paths)) openPaths(paths.filter((p) => isText(p, 1024)));

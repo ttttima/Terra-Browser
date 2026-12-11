@@ -28,6 +28,7 @@ import {
   keyCombo,
   type ActionId,
   type ClearOptions,
+  type CustomEngine,
   type CustomBinding,
   type DefaultBrowserState,
   type DownloadAction,
@@ -100,6 +101,18 @@ const $ = <T extends HTMLElement>(selector: string) =>
 const address = $<HTMLInputElement>('#address');
 
 let currentUrl = '';
+const engineChip = $<HTMLElement>('#address-engine');
+let customEngines: CustomEngine[] = [];
+/** The added search engine picked with its keyword + Tab, while typing. */
+let pickedEngine: CustomEngine | null = null;
+
+function pickEngine(engine: CustomEngine | null) {
+  pickedEngine = engine;
+  engineChip.hidden = !engine;
+  engineChip.textContent = engine
+    ? `Search ${engine.name || engine.keyword}`
+    : '';
+}
 
 /**
  * What the address bar shows while you're not editing it: just the site
@@ -118,16 +131,44 @@ function shortUrl(url: string) {
 /** Puts the right text in the bar for its current state. */
 function showAddress() {
   const editing = document.activeElement === address;
+  if (!editing) pickEngine(null);
   address.value = editing ? currentUrl : shortUrl(currentUrl);
   address.classList.toggle('empty', !currentUrl);
 }
 
 function navigate() {
-  window.browser.navigate(address.value);
+  // An engine picked with its keyword: "search_query=" + what was typed.
+  window.browser.navigate(
+    pickedEngine ? `${pickedEngine.keyword} ${address.value}` : address.value,
+  );
   address.blur();
 }
 
 address.addEventListener('keydown', (event) => {
+  // Keyword, then Tab or Space: the bar now searches that engine.
+  if (
+    !pickedEngine &&
+    (event.key === 'Tab' || event.key === ' ') &&
+    !event.shiftKey
+  ) {
+    const word = address.value.trim().toLowerCase();
+    const engine = word && customEngines.find((e) => e.keyword === word);
+    if (engine && engine.url.includes('%s')) {
+      event.preventDefault();
+      closeSuggestions();
+      pickEngine(engine);
+      address.value = '';
+      return;
+    }
+  }
+  // Backspace on an empty box takes the engine away again.
+  if (pickedEngine && event.key === 'Backspace' && !address.value) {
+    event.preventDefault();
+    address.value = pickedEngine.keyword;
+    pickEngine(null);
+    address.select();
+    return;
+  }
   if (suggestKeydown(event)) return;
   if (event.key === 'Enter') {
     closeSuggestions();
@@ -145,6 +186,11 @@ address.addEventListener('focus', () => {
   address.select();
 });
 address.addEventListener('blur', showAddress);
+address.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  const hasSelection = address.selectionStart !== address.selectionEnd;
+  window.terra.send('terra:address-menu', hasSelection);
+});
 address.addEventListener('mouseup', (event) => {
   if (address.dataset.justFocused) {
     event.preventDefault();
@@ -2026,6 +2072,7 @@ window.browser.onSettingsChanged((settings) => {
   document.documentElement.dataset.theme = settings.theme;
   colors.theme = settings.theme;
   colors.backgroundTint = settings.backgroundTint;
+  customEngines = settings.customEngines;
   glassWanted = settings.liquidGlass;
   glassSource = settings.glassColors;
   if (!glassDragging) glassAmount = settings.glassTransparency;

@@ -16,7 +16,9 @@ import type {
   HistoryEntry,
 } from './shared';
 
-const MAX_HISTORY = 10_000;
+/** History is kept this long, with a cap so the file stays small. */
+const HISTORY_DAYS = 90;
+const MAX_HISTORY = 100_000;
 const MAX_DOWNLOADS = 500;
 
 export const newId = () =>
@@ -78,22 +80,31 @@ function onHistoryChange() {
   }, 500);
 }
 
+/** Drops visits older than HISTORY_DAYS (the list is newest first). */
+function trimHistory() {
+  const cutoff = Date.now() - HISTORY_DAYS * 86_400_000;
+  let keep = history.length;
+  while (keep > 0 && history[keep - 1].time < cutoff) keep--;
+  if (keep > MAX_HISTORY) keep = MAX_HISTORY;
+  if (keep < history.length) history.length = keep;
+}
+
 export function initHistory(onChange: () => void) {
   historyChanged = onChange;
   const saved = readJson('history.json');
   history = Array.isArray(saved)
-    ? saved
-        .filter(
-          (e): e is HistoryEntry =>
-            e &&
-            isText(e.id, 64) &&
-            isText(e.url) &&
-            /^https?:\/\//i.test(e.url) &&
-            isText(e.title, 1024) &&
-            typeof e.time === 'number',
-        )
-        .slice(0, MAX_HISTORY)
+    ? saved.filter(
+        (e): e is HistoryEntry =>
+          e &&
+          isText(e.id, 64) &&
+          isText(e.url) &&
+          /^https?:\/\//i.test(e.url) &&
+          isText(e.title, 1024) &&
+          typeof e.time === 'number',
+      )
     : [];
+  history.sort((a, b) => b.time - a.time);
+  trimHistory();
 }
 
 /** Records a visit and returns its id (so the title can be added later). */
@@ -108,7 +119,7 @@ export function recordVisit(url: string, title: string): string {
   }
   const entry: HistoryEntry = { id: newId(), url, title, time: Date.now() };
   history.unshift(entry);
-  if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+  trimHistory();
   onHistoryChange();
   return entry.id;
 }
@@ -143,7 +154,7 @@ export function importHistory(
     added++;
   }
   history.sort((a, b) => b.time - a.time);
-  if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+  trimHistory();
   onHistoryChange();
   return added;
 }

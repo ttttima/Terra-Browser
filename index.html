@@ -164,6 +164,7 @@
             <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
           </svg>
         </button>
+        <span id="address-engine" class="address-engine" hidden></span>
         <input
           id="address"
           type="text"
@@ -714,6 +715,28 @@
                   />
                 </label>
               </div>
+              <div class="settings-card">
+                <div class="card-title">
+                  <span>Search engines you added</span>
+                </div>
+                <div id="engines-list"></div>
+                <div class="card-footer">
+                  <button id="add-engine" class="text-button">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <line x1="12" y1="5" x2="12" y2="19" />
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </svg>
+                    Add search engine
+                  </button>
+                </div>
+                <div class="setting-row">
+                  <small
+                    >Type its keyword in the address bar, then Tab or Space, to
+                    search it. Use %s in the address where your words go, like
+                    https://www.youtube.com/results?search_query=%s</small
+                  >
+                </div>
+              </div>
             </section>
 
             <section class="settings-panel" data-panel="features" hidden>
@@ -1068,6 +1091,25 @@
                   <div class="row-controls">
                     <select id="import-source" aria-label="Browser"></select>
                     <button id="import-button" class="button">Import</button>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-card">
+                <div class="setting-row">
+                  <span>
+                    <strong>Bookmarks file</strong>
+                    <small id="bookmarks-file-status"
+                      >Import from or export to an HTML file, the format every
+                      browser uses</small
+                    >
+                  </span>
+                  <div class="row-controls">
+                    <button id="bookmarks-import-file" class="button">
+                      Import…
+                    </button>
+                    <button id="bookmarks-export-file" class="button">
+                      Export…
+                    </button>
                   </div>
                 </div>
               </div>

@@ -2,6 +2,7 @@
 // text fields (with spelling fixes) and the page itself.
 import {
   Menu,
+  app,
   MenuItem,
   clipboard,
   type BrowserWindow,
@@ -42,6 +43,31 @@ function accelerator(binding: string | undefined) {
     .replace(/Arrow(Left|Right|Up|Down)$/, '$1')
     .replace(/\+\+$/, '+Plus')
     .replace(/^\+$/, 'Plus');
+}
+
+/**
+ * A link that opens the page with this text highlighted (a text fragment,
+ * "#:~:text="). Long or multi-line text is given as its start and end.
+ */
+function highlightLink(pageUrl: string, selection: string) {
+  if (!/^https?:/i.test(pageUrl)) return '';
+  const text = selection.replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const encode = (part: string) =>
+    encodeURIComponent(part)
+      .replace(/-/g, '%2D')
+      .replace(/!/g, '%21')
+      .replace(/'/g, '%27')
+      .replace(/\(/g, '%28')
+      .replace(/\)/g, '%29')
+      .replace(/\*/g, '%2A');
+  const words = text.split(' ');
+  const directive =
+    text.length <= 300 || words.length < 8
+      ? encode(text)
+      : `${encode(words.slice(0, 3).join(' '))},${encode(words.slice(-3).join(' '))}`;
+  const { origin, pathname, search } = new URL(pageUrl);
+  return `${origin}${pathname}${search}#:~:text=${directive}`;
 }
 
 const short = (text: string, max = 32) =>
@@ -182,10 +208,16 @@ export function showPageMenu(
     }
     if (params.srcURL && /^https?:/i.test(params.srcURL)) {
       const src = params.srcURL;
-      items.push({
-        label: `Save ${params.mediaType} as…`,
-        click: () => actions.saveAs(src),
-      });
+      items.push(
+        {
+          label: `Copy ${params.mediaType} address`,
+          click: () => clipboard.writeText(src),
+        },
+        {
+          label: `Save ${params.mediaType} as…`,
+          click: () => actions.saveAs(src),
+        },
+      );
     }
     separator();
   }
@@ -205,6 +237,19 @@ export function showPageMenu(
       },
       { label: 'Select all', role: 'selectAll', enabled: flags.canSelectAll },
     );
+    // Windows' own emoji picker, typing into the field that was clicked.
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      items.push(
+        { type: 'separator' },
+        {
+          label: 'Emoji',
+          click: () => {
+            contents.focus();
+            app.showEmojiPanel();
+          },
+        },
+      );
+    }
     separator();
   } else if (params.selectionText.trim()) {
     const text = params.selectionText.trim();
@@ -215,6 +260,13 @@ export function showPageMenu(
         click: () => actions.search(text),
       },
     );
+    const fragment = highlightLink(contents.getURL(), text);
+    if (fragment) {
+      items.push({
+        label: 'Copy link to highlight',
+        click: () => clipboard.writeText(fragment),
+      });
+    }
     separator();
   }
 
@@ -257,6 +309,17 @@ export function showPageMenu(
         ...keys('viewSource'),
       },
     );
+    separator();
+  }
+
+  // Inside a frame of the page: reload just that frame.
+  const frame = params.frame;
+  if (frame && frame !== contents.mainFrame && /^https?:/i.test(frame.url)) {
+    separator();
+    items.push({
+      label: 'Reload frame',
+      click: () => void frame.executeJavaScript('location.reload()'),
+    });
     separator();
   }
 

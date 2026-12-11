@@ -639,6 +639,8 @@ export interface Settings {
   offerPasswords: boolean;
   /** Fill in the saved login by itself when a site has only one. */
   autofillPasswords: boolean;
+  /** Search engines the user added (address bar keywords). */
+  customEngines: CustomEngine[];
   /** Sites embedded in other sites can't use cookies (applies on restart). */
   blockThirdPartyCookies: boolean;
   /** Ask sites not to sell or share your data (Sec-GPC header). */
@@ -658,6 +660,15 @@ export interface Rect {
   y: number;
   width: number;
   height: number;
+}
+
+/** A search engine the user added: type its keyword and Tab to use it. */
+export interface CustomEngine {
+  id: string;
+  name: string;
+  keyword: string;
+  /** An address with %s where the search words go. */
+  url: string;
 }
 
 export const SEARCH_ENGINES: Record<
@@ -698,6 +709,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startup: 'restore',
   searchSuggestions: false,
   blockAds: true,
+  customEngines: [],
   blockThirdPartyCookies: false,
   sendGpc: false,
   secureDns: true,

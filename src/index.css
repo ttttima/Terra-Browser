@@ -1821,6 +1821,48 @@ body.smooth-dividers .list-row + .list-row {
   min-width: 0;
 }
 
+/* An added search engine picked with its keyword: "Search YouTube". */
+.address-engine {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.address-engine[hidden] {
+  display: none;
+}
+
+/* Settings: one added search engine, three boxes and a remove button. */
+.engine-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.engine-row input {
+  min-width: 0;
+}
+
+.engine-row .engine-name {
+  flex: 2;
+}
+
+.engine-row .engine-keyword {
+  flex: 1;
+}
+
+.engine-row .engine-url {
+  flex: 4;
+}
+
 #site-button .icon,
 #site-button {
   display: none;

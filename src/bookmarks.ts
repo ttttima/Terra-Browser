@@ -1,6 +1,7 @@
 // Bookmarks and their folders: saved as bookmarks.json and
 // bookmark-folders.json in the user data folder, nowhere else.
 import { isText, newId, readJson, saveSoon } from './library';
+import { parseBookmarksHtml, writeBookmarksHtml } from './bookmarks-html';
 import type { Bookmark, BookmarkFolder } from './shared';
 
 const MAX_BOOKMARKS = 20_000;
@@ -200,3 +201,45 @@ export function importBookmarks(
   if (added) changed();
   return added;
 }
+
+/**
+ * Adds the bookmarks of a bookmarks HTML file (any browser's export), with
+ * their folders (the ones that exist already are reused). Returns how many
+ * bookmarks were new.
+ */
+export function importBookmarksHtml(html: string) {
+  const parsed = parseBookmarksHtml(html);
+  const known = new Set(bookmarks.map((b) => b.url));
+  const folderIds = new Map(folders.map((f) => [f.title, f.id]));
+  let added = 0;
+  const now = Date.now();
+  for (const item of parsed) {
+    if (item.url.length > 4096 || known.has(item.url)) continue;
+    if (bookmarks.length >= MAX_BOOKMARKS) break;
+    let folderId: string | undefined;
+    if (item.folder) {
+      const title = item.folder.slice(0, 256);
+      folderId = folderIds.get(title);
+      if (!folderId && folders.length < MAX_FOLDERS) {
+        folderId = newId();
+        folders.push({ id: folderId, title, time: now });
+        folderIds.set(title, folderId);
+      }
+    }
+    known.add(item.url);
+    bookmarks.push({
+      id: newId(),
+      url: item.url,
+      title: item.title.slice(0, 1024),
+      time: item.time || now,
+      folderId,
+    });
+    added++;
+  }
+  bookmarks.sort((a, b) => b.time - a.time);
+  if (added) foldersChanged();
+  return added;
+}
+
+/** Every bookmark and folder as a bookmarks HTML file. */
+export const exportBookmarksHtml = () => writeBookmarksHtml(folders, bookmarks);

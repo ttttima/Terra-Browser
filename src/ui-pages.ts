@@ -4,6 +4,7 @@ import {
   PERMISSION_LABELS,
   SEARCH_ENGINES,
   type Bookmark,
+  type CustomEngine,
   type PanelPage,
   type SavedLogin,
   type Settings,
@@ -101,6 +102,73 @@ clearOnExit.addEventListener('change', () =>
 autoUpdate.addEventListener('change', () =>
   update({ autoUpdate: autoUpdate.checked }),
 );
+
+// ---------------------------------------------------------------- search engines
+
+const enginesList = $<HTMLElement>('#engines-list');
+let engines: CustomEngine[] = [];
+
+function saveEngines(next: CustomEngine[]) {
+  engines = next;
+  update({ customEngines: next });
+}
+
+function renderEngines() {
+  enginesList.replaceChildren(
+    ...engines.map((engine) => {
+      const row = document.createElement('div');
+      row.className = 'engine-row';
+      const field = (
+        cls: string,
+        placeholder: string,
+        key: 'name' | 'keyword' | 'url',
+      ) => {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = cls;
+        input.placeholder = placeholder;
+        input.spellcheck = false;
+        input.value = engine[key];
+        input.addEventListener('change', () =>
+          saveEngines(
+            engines.map((e) =>
+              e.id === engine.id ? { ...e, [key]: input.value.trim() } : e,
+            ),
+          ),
+        );
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') input.blur();
+        });
+        return input;
+      };
+      row.append(
+        field('engine-name', 'Name', 'name'),
+        field('engine-keyword', 'Keyword', 'keyword'),
+        field('engine-url', 'https://example.com/?q=%s', 'url'),
+        actionButton('remove', 'Remove', () =>
+          saveEngines(engines.filter((e) => e.id !== engine.id)),
+        ),
+      );
+      return row;
+    }),
+  );
+}
+
+$('#add-engine').addEventListener('click', () => {
+  const id = Math.random().toString(36).slice(2, 10);
+  saveEngines([...engines, { id, name: '', keyword: '', url: '' }]);
+  renderEngines();
+  enginesList
+    .querySelector<HTMLInputElement>('.engine-row:last-child input')
+    ?.focus();
+});
+
+window.browser.onSettingsChanged((settings: Settings) => {
+  // Not while one of its boxes is being typed in.
+  if (enginesList.contains(document.activeElement)) return;
+  engines = settings.customEngines;
+  renderEngines();
+});
 
 // ---------------------------------------------------------------- updates
 
@@ -381,6 +449,32 @@ importButton.addEventListener('click', async () => {
   importStatus.textContent = result
     ? `Added ${result.bookmarks.toLocaleString()} bookmarks and ${result.history.toLocaleString()} history entries from ${name}`
     : `Couldn't read ${name}'s data`;
+});
+
+const fileStatus = $<HTMLElement>('#bookmarks-file-status');
+const fileImport = $<HTMLButtonElement>('#bookmarks-import-file');
+const fileExport = $<HTMLButtonElement>('#bookmarks-export-file');
+
+fileImport.addEventListener('click', async () => {
+  const added = await terra.invoke<number | null>(
+    'terra:bookmarks-import-file',
+  );
+  if (added === null) return;
+  fileStatus.textContent =
+    added < 0
+      ? "Couldn't read that file"
+      : `Added ${added.toLocaleString()} bookmarks`;
+});
+
+fileExport.addEventListener('click', async () => {
+  const count = await terra.invoke<number | null>(
+    'terra:bookmarks-export-file',
+  );
+  if (count === null) return;
+  fileStatus.textContent =
+    count < 0
+      ? "Couldn't save the file"
+      : `Saved ${count.toLocaleString()} bookmarks`;
 });
 
 // ---------------------------------------------------------------- passwords
