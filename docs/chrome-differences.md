@@ -47,11 +47,12 @@ days), **No** (not possible in Electron, or against Terra's rules).
       supported." Chrome shows a text box. Fix: replace `window.prompt` in
       the page with one that asks through Terra. **M**
       Done: prompt() now asks in the question bar with a text box (tab-preload.ts replaces it, main.ts answers terra:dialog; a late event.returnValue works). Tested with a default value, OK and Escape-less cancel.
-- [x] **1.6 `alert()` and `confirm()` are Windows message boxes.** Unchecked.
+- [x] **1.6 `alert()` and `confirm()` are Windows message boxes.** Tested.
       Chrome shows them inside the tab and lets you stop a page that keeps
       showing them. Fix: show them in Terra's own UI, with "don't let this
       page ask again". **M**
       Done: alert() and confirm() also use the question bar; from the second box on there is a Block dialogs button that answers the rest of that page's boxes at once; a box in a background tab switches to it; closing the tab while one waits is fine. Tested. Boxes inside iframes are still the old native ones (the page script only runs in the top frame).
+      Tested again in a visible window: `confirm('Delete everything?')` on a localhost page shows "localhost says: Delete everything?" with OK and Cancel in the bar under the toolbar (screenshot checked); Cancel answered false.
 - [x] **1.7 Sign-in through the browser (FedCM) never answers.** Tested.
       `IdentityCredential` exists, but the request hangs with nothing
       shown, so sites that use it for "Sign in with Google" wait forever.
@@ -106,13 +107,14 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Fix: do it for every site, and fill `window.chrome` the same way.
       **S**
       Done: every request names Google Chrome in sec-ch-ua (one header listener for all http and https requests, signInHeaders in main.ts) and every top page gets the Chrome brand list and window.chrome.app / csi / loadTimes. Tested.
-- [ ] **1.16 Location may not work.** Unchecked (the test window was
-      hidden, so the request waited). Electron ships without Google's
+- [ ] **1.16 Location may not work.** Tested. Electron ships without Google's
       location service. Test on a real site; if it fails, use Windows'
       location. **M**
-- [ ] **1.17 Voice typing may not work.** Unchecked. `SpeechRecognition`
+      Tested (visible window, localhost page): the question "wants to know your location" appears and Allow works, but `getCurrentPosition` never gives a position: after 25 s it fails with error 3 "Timeout expired" (Windows location is allowed for apps and its service `lfsvc` was stopped; this PC is a desktop with no GPS). So location does not work; needs a code fix (Windows location, or hide the API). Earlier "waiting forever" came from the window being covered (Chromium then reports it as hidden): to test, keep Terra on top or start the test copy with `--disable-features=CalculateNativeWinOcclusion`.
+- [ ] **1.17 Voice typing may not work.** Tested. `SpeechRecognition`
       exists, but Electron has no speech service behind it. If it fails,
       hide it. **S**
+      Tested (webkitSpeechRecognition on a localhost page, start()): events were start, audiostart, then `error: network` and end, no results. It fails as expected; hide the API (or give it a service) in a code fix.
 - [x] **1.18 Chrome's built-in AI is there but empty.** Tested.
       `LanguageModel` says `unavailable`; `Translator.availability()`
       never answers. Fix: turn these features off. **S**
@@ -179,9 +181,10 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Windows sign-in before showing a password, and forms inside frames
       are never filled or saved. **M** each
       Partly done: added: Edit (Passwords page, inline user name and password), Export CSV (warning that it isn't encrypted, then a Save dialog; tested, the file has the same columns the import reads), a strong-password generator (sign-up forms with autocomplete="new-password" or two password fields get a "Use a strong password" question; it fills both fields with 20 random characters and saves the login when the form is sent; tested), and logins in iframes (the preload now runs in frames and only the password helper does anything there; logins are saved and filled for the frame's own address; tested with a frame on another host; 40 frames cost about 15 ms of load time). Windows sign-in: Windows Hello when it is set up, otherwise the Windows password dialog checked with LogonUser, started through hidden PowerShell (no admin, no native module); one check lasts 5 minutes, a setting turns it off, and no answer in 2 minutes means no. Tested that the dialog opens and that cancel or no answer is a no; the success path needs a real sign-in (not typed in the test). Not done: the leaked-password check (needs a network service).
-- [ ] **2.15 Passkeys.** Unchecked. The API is there, but the test PC
-      reported no Windows Hello, so it couldn't be tried. Test with a real
+- [ ] **2.15 Passkeys.** Partly tested. The API is there, but the test PC
+      has no Windows Hello (`isUserVerifyingPlatformAuthenticatorAvailable()` is false). Test with a real
       passkey and a security key. Terra has no place to see saved passkeys.
+      Tested: `navigator.credentials.create` on a localhost page opens Windows' own "Choose where to save your passkey" dialog with only "iPhone, iPad, or Android device" (QR code) and "Security key"; the page's 20 s timeout does not close it, and it stays open until cancelled. A full register and sign-in on webauthn.io was not tried: this PC has no Hello, no security key and no phone paired, and it would create an account there. Still needs a try with a real security key or phone.
 - [ ] **2.16 No address or card autofill.** Code. **L**
 - [ ] **2.17 Engine fixes arrive only with a new Terra.** Chrome patches
       its engine every week or two; Terra gets them when a release moves
@@ -262,7 +265,9 @@ worth a test with a real extension.
 - [ ] **5.8 No Cast, reading mode, Live Caption, caret browsing (F7), task
       manager (Shift+Esc), tab search, or media controls in the toolbar.**
       Code. **M** to **L** each
-- [ ] **5.9 Swipe to go back with a touchpad or touchscreen.** Unchecked.
+- [ ] **5.9 Swipe to go back with a touchpad or touchscreen.** Not tested:
+      this PC is a desktop with only a mouse (no touchpad or touch screen
+      in the device list), so it could not be tried. Needs a laptop.
       Chrome has it on Windows; Electron doesn't. **M**
 - [ ] **5.10 Bookmarks.** Code. One level of folders (Chrome nests them),
       and no import from or export to a bookmarks HTML file. **M**
