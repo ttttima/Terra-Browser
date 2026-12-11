@@ -98,6 +98,7 @@ import {
   deleteHistoryEntry,
   deleteHistoryUrl,
   downloadAction,
+  forgetPrivateDownloads,
   getDownloads,
   getHistory,
   initDownloads,
@@ -105,6 +106,7 @@ import {
   openDownloadsFolder,
   recordVisit,
   updateVisitTitle,
+  watchDownloads,
 } from './library';
 import {
   DARK_GRAY,
@@ -255,6 +257,9 @@ interface Tab {
   lastInput: number;
   /** Pop-ups the page tried to open without a click, waiting for an answer. */
   blockedPopups: string[];
+  /** When its last download started, and the ones waiting for an answer. */
+  lastDownload: number;
+  burstWaiting: ((allowed: boolean) => void)[];
   /** An https address typed without "https://": tried as http if it fails. */
   httpFallback: string | null;
   /** The page shown is the "connection isn't private" page. */
@@ -1752,6 +1757,8 @@ function createTab(
     lastShown: Date.now(),
     lastInput: 0,
     blockedPopups: [],
+    lastDownload: 0,
+    burstWaiting: [],
     httpFallback: null,
     certError: false,
     dialogCount: 0,
@@ -3453,13 +3460,75 @@ function setUpSession(ses: Session, isPrivate: boolean) {
   );
 }
 
+/** Files one page starts one after another, with no click in between. */
+const DOWNLOAD_BURST_MS = 5000;
+
+/**
+ * The first download of a page goes through; one that follows within a few
+ * seconds without the user doing anything waits for an answer (once per
+ * site, like Chrome's "download multiple files").
+ */
+function burstGate(contents: WebContents): Promise<boolean> | null {
+  const tab = tabOwning(contents);
+  if (!tab) return null;
+  const now = Date.now();
+  const previous = tab.lastDownload;
+  tab.lastDownload = now;
+  const burst =
+    previous > 0 &&
+    now - previous < DOWNLOAD_BURST_MS &&
+    tab.lastInput <= previous;
+  const origin = originOf(contents.getURL());
+  if (!burst || !origin) return null;
+  const decision = decisionFor(tab.isPrivate, origin, 'automatic-downloads');
+  if (decision === 'allow') return null;
+  if (decision === 'block') return Promise.resolve(false);
+  const waiting = tab.burstWaiting;
+  const held = new Promise<boolean>((resolve) => waiting.push(resolve));
+  if (waiting.length === 1) {
+    void ask({
+      kind: 'download-burst',
+      tabId: tab.id,
+      text: `${hostLabel(origin)} wants to download several files`,
+      actions: [
+        { id: 'allow', label: 'Allow' },
+        { id: 'block', label: 'Block' },
+      ],
+    }).then((response) => {
+      if (response.action === 'allow' || response.action === 'block') {
+        rememberDecision(
+          tab.isPrivate,
+          origin,
+          'automatic-downloads',
+          response.action,
+        );
+      }
+      const allowed = response.action === 'allow';
+      for (const resolve of waiting.splice(0)) resolve(allowed);
+    });
+  }
+  return held;
+}
+
+const downloadOptions = {
+  askWhere: () => {
+    const ask = settings.askDownloadLocation || askNextDownload;
+    askNextDownload = false;
+    return ask;
+  },
+  onChange: () => sendToUi('browser:downloads', getDownloads()),
+  gate: burstGate,
+};
+
 let privateSessionReady = false;
 
 function setUpPrivateSession() {
   if (privateSessionReady) return;
   privateSessionReady = true;
-  setUpSession(session.fromPartition(PRIVATE_PARTITION), true);
+  const ses = session.fromPartition(PRIVATE_PARTITION);
+  setUpSession(ses, true);
   applyLanguages();
+  watchDownloads(ses, true, downloadOptions);
 }
 
 /** The last private tab closed: forget everything it did. */
@@ -3470,6 +3539,7 @@ function clearPrivateSession() {
   ses.clearAuthCache().catch(() => {});
   privateDecisions.clear();
   forgetPrivateDevices();
+  forgetPrivateDownloads();
 }
 
 // ---------------------------------------------------------------- passwords
@@ -4800,14 +4870,7 @@ app.whenReady().then(() => {
     });
   });
 
-  initDownloads(session.defaultSession, {
-    askWhere: () => {
-      const ask = settings.askDownloadLocation || askNextDownload;
-      askNextDownload = false;
-      return ask;
-    },
-    onChange: () => sendToUi('browser:downloads', getDownloads()),
-  });
+  initDownloads(session.defaultSession, downloadOptions);
   applyTheme();
   setUpIpc();
   // Pages change color as you scroll or switch dark mode: keep checking.

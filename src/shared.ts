@@ -394,6 +394,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'window-management': 'Manage windows on your screens',
   openExternal: 'Open other apps',
   popups: 'Open pop-ups',
+  'automatic-downloads': 'Download several files',
 };
 
 // ---------------------------------------------------------------- toolbar

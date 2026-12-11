@@ -159,11 +159,13 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Partly done: select-client-certificate now asks which certificate to use (Use / Cancel). Not tested: no client certificate site was available.
 - [ ] **2.9 Nothing shows that a site is using the camera, microphone or
       screen.** Code. Chrome marks the tab and shows "Stop sharing". **M**
-- [ ] **2.10 Downloads from private tabs are outside Terra's list.** Code.
+- [x] **2.10 Downloads from private tabs are outside Terra's list.** Code.
       `initDownloads` is set up for the normal session only, so private
       downloads always ask where to save and never show on the Downloads
       page. **S**
-- [ ] **2.11 No question before a site downloads many files.** Code. **S**
+      Done: downloads from private tabs are now listed on the Downloads page while Terra runs and follow the normal save rules; they are never written to downloads.json and leave the list when the last private tab closes (files stay). Tested: listed, not saved, removed on close.
+- [x] **2.11 No question before a site downloads many files.** Code. **S**
+      Done: a second download from one page within 5 s with no click in between is paused and asks Allow / Block once per site (saved as Download several files on the Privacy page). Tested with slow files: held at 200 KB, Block cancelled them, Allow finished them. The first file always goes through.
 - [ ] **2.12 Clearing data is all or nothing.** Code. Chrome lets you pick
       a time range and what to clear. **M**
 - [ ] **2.13 Fewer per-site switches.** Code. Missing next to Chrome:

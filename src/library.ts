@@ -1,6 +1,12 @@
 // History and downloads: what Terra remembers between runs. Both are saved as
 // JSON in the app's user data folder, written shortly after each change.
-import { app, shell, type DownloadItem, type Session } from 'electron';
+import {
+  app,
+  shell,
+  type DownloadItem,
+  type Session,
+  type WebContents,
+} from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -164,11 +170,24 @@ export function clearHistory() {
 interface Tracked {
   info: DownloadInfo;
   item: DownloadItem | null;
+  /** From a private tab: listed until the last one closes, never saved. */
+  isPrivate: boolean;
+  /** The session it came from (retrying uses the same one). */
+  session: Session | null;
+}
+
+interface DownloadOptions {
+  askWhere: () => boolean;
+  onChange: () => void;
+  /**
+   * Called for every download that starts. Returns a promise to hold it
+   * until the user agrees (true) or not (false), or null to let it go.
+   */
+  gate?: (contents: WebContents) => Promise<boolean> | null;
 }
 
 /** Newest first. */
 let downloads: Tracked[] = [];
-let downloadsSession: Session | null = null;
 let downloadsChanged = () => {};
 let downloadsNotifyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -176,7 +195,10 @@ const ACTIVE: DownloadState[] = ['progressing', 'paused'];
 
 function onDownloadsChange(immediate: boolean) {
   saveSoon('downloads.json', () =>
-    downloads.map((d) => d.info).filter((info) => !ACTIVE.includes(info.state)),
+    downloads
+      .filter((d) => !d.isPrivate)
+      .map((d) => d.info)
+      .filter((info) => !ACTIVE.includes(info.state)),
   );
   if (immediate) {
     if (downloadsNotifyTimer) clearTimeout(downloadsNotifyTimer);
@@ -201,11 +223,7 @@ function uniquePath(folder: string, filename: string) {
   return candidate;
 }
 
-export function initDownloads(
-  session: Session,
-  options: { askWhere: () => boolean; onChange: () => void },
-) {
-  downloadsSession = session;
+export function initDownloads(session: Session, options: DownloadOptions) {
   downloadsChanged = options.onChange;
 
   const saved = readJson('downloads.json');
@@ -231,10 +249,21 @@ export function initDownloads(
             canResume: false,
           },
           item: null,
+          isPrivate: false,
+          session: null,
         }))
     : [];
 
-  session.on('will-download', (_event, item) => {
+  watchDownloads(session, false, options);
+}
+
+/** Lists the downloads of a session (the private one has its own). */
+export function watchDownloads(
+  session: Session,
+  isPrivate: boolean,
+  options: DownloadOptions,
+) {
+  session.on('will-download', (_event, item, contents) => {
     // Straight into Downloads, like other browsers, unless the user asked
     // to pick a place every time (then Electron shows a Save dialog).
     if (!options.askWhere()) {
@@ -257,7 +286,18 @@ export function initDownloads(
         exists: false,
       },
       item,
+      isPrivate,
+      session,
     };
+    // A site starting several files by itself waits for the user's word.
+    const gate = options.gate?.(contents);
+    if (gate) {
+      item.pause();
+      void gate.then((allowed) => {
+        if (allowed) item.resume();
+        else item.cancel();
+      });
+    }
     downloads.unshift(tracked);
     if (downloads.length > MAX_DOWNLOADS) downloads.length = MAX_DOWNLOADS;
     onDownloadsChange(true);
@@ -341,7 +381,7 @@ export function downloadAction(id: string, action: DownloadAction) {
     case 'retry':
       if (/^https?:\/\//i.test(info.url)) {
         downloads = downloads.filter((d) => d !== tracked);
-        downloadsSession?.downloadURL(info.url);
+        tracked.session?.downloadURL(info.url);
       }
       break;
     case 'remove':
@@ -349,6 +389,13 @@ export function downloadAction(id: string, action: DownloadAction) {
       downloads = downloads.filter((d) => d !== tracked);
       break;
   }
+  onDownloadsChange(true);
+}
+
+/** The last private tab closed: its downloads leave the list (files stay). */
+export function forgetPrivateDownloads() {
+  for (const d of downloads) if (d.isPrivate) d.item?.cancel();
+  downloads = downloads.filter((d) => !d.isPrivate);
   onDownloadsChange(true);
 }
 
