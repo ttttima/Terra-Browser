@@ -255,6 +255,9 @@ interface Tab {
   lastInput: number;
   /** Pop-ups the page tried to open without a click, waiting for an answer. */
   blockedPopups: string[];
+  /** alert / confirm / prompt boxes this page showed, and whether to stop. */
+  dialogCount: number;
+  dialogsBlocked: boolean;
   /** The space it belongs to. */
   spaceId: string;
 }
@@ -1634,6 +1637,8 @@ function createTab(
     lastShown: Date.now(),
     lastInput: 0,
     blockedPopups: [],
+    dialogCount: 0,
+    dialogsBlocked: false,
     spaceId,
   };
   if (options.lazyTitle) tab.title = options.lazyTitle;
@@ -2121,6 +2126,8 @@ function wireTab(tab: Tab) {
     if (!details.isMainFrame || details.isSameDocument) return;
     dropNotices(tab.id, true);
     tab.blockedPopups = [];
+    tab.dialogCount = 0;
+    tab.dialogsBlocked = false;
     if (!details.url.startsWith('data:')) tab.failedUrl = null;
     if (tab.isNewTab) {
       // First website in this tab: swap the search page for the web page.
@@ -3990,6 +3997,66 @@ function setUpIpc() {
   ipcMain.on('browser:force-dark-get', (event) => {
     event.returnValue = settings.forceDark;
   });
+  // alert(), confirm() and prompt() of a page (tab-preload.ts), shown in the
+  // question bar. The page waits for the answer, like it does in Chrome.
+  ipcMain.on(
+    'terra:dialog',
+    (event, kind: unknown, message: unknown, initial: unknown) => {
+      const none = kind === 'confirm' ? false : null;
+      const reply = (value: unknown) => {
+        try {
+          event.returnValue = value;
+        } catch {
+          // The page is gone.
+        }
+      };
+      const tab = tabs.find((t) => pageOf(t) === event.sender);
+      if (
+        !tab ||
+        (kind !== 'alert' && kind !== 'confirm' && kind !== 'prompt') ||
+        tab.dialogsBlocked
+      ) {
+        return reply(none);
+      }
+      tab.dialogCount++;
+      const text = String(message ?? '').slice(0, 300);
+      const site = hostLabel(originOf(event.sender.getURL())) || 'This page';
+      if (tab.id !== activeTabId) activateTab(tab.id);
+      void ask({
+        kind: 'js-dialog',
+        tabId: tab.id,
+        text: `${site} says: ${text}`,
+        fields:
+          kind === 'prompt'
+            ? [
+                {
+                  name: 'value',
+                  label: 'Answer',
+                  type: 'text',
+                  value: String(initial ?? '').slice(0, 1000),
+                },
+              ]
+            : undefined,
+        actions: [
+          { id: 'ok', label: 'OK' },
+          ...(kind === 'alert' ? [] : [{ id: 'cancel', label: 'Cancel' }]),
+          ...(tab.dialogCount >= 2
+            ? [{ id: 'block', label: 'Block dialogs' }]
+            : []),
+        ],
+      }).then((response) => {
+        if (response.action === 'block') tab.dialogsBlocked = true;
+        if (response.action !== 'ok') return reply(none);
+        reply(
+          kind === 'prompt'
+            ? (response.fields.value ?? '')
+            : kind === 'confirm'
+              ? true
+              : null,
+        );
+      });
+    },
+  );
   // What the page may be told about its permissions: Electron can only
   // answer "allowed" or "denied", but a site nobody asked yet is "prompt"
   // in Chrome. Asked again at every query, so a new answer shows at once.

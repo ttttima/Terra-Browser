@@ -426,7 +426,13 @@ export interface Notice {
   tabId: number | null;
   text: string;
   /** Inputs to fill in (sign-in boxes). */
-  fields?: { name: string; label: string; type: 'text' | 'password' }[];
+  fields?: {
+    name: string;
+    label: string;
+    type: 'text' | 'password';
+    /** What the box holds when it appears. */
+    value?: string;
+  }[];
   /** A choice from a list (which screen to share). */
   choices?: { value: string; label: string }[];
   /** Buttons, the first is the main one. */

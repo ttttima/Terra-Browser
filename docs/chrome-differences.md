@@ -43,13 +43,15 @@ days), **No** (not possible in Electron, or against Terra's rules).
       interact with the page. Fix: the `autoplay-policy` switch set to
       `document-user-activation-required` before the app is ready. **S**
       Done: tabs use autoplayPolicy document-user-activation-required; sound is blocked until a click (tested).
-- [ ] **1.5 `prompt()` throws an error.** Tested: "prompt() is not
+- [x] **1.5 `prompt()` throws an error.** Tested: "prompt() is not
       supported." Chrome shows a text box. Fix: replace `window.prompt` in
       the page with one that asks through Terra. **M**
-- [ ] **1.6 `alert()` and `confirm()` are Windows message boxes.** Unchecked.
+      Done: prompt() now asks in the question bar with a text box (tab-preload.ts replaces it, main.ts answers terra:dialog; a late event.returnValue works). Tested with a default value, OK and Escape-less cancel.
+- [x] **1.6 `alert()` and `confirm()` are Windows message boxes.** Unchecked.
       Chrome shows them inside the tab and lets you stop a page that keeps
       showing them. Fix: show them in Terra's own UI, with "don't let this
       page ask again". **M**
+      Done: alert() and confirm() also use the question bar; from the second box on there is a Block dialogs button that answers the rest of that page's boxes at once; a box in a background tab switches to it; closing the tab while one waits is fine. Tested. Boxes inside iframes are still the old native ones (the page script only runs in the top frame).
 - [x] **1.7 Sign-in through the browser (FedCM) never answers.** Tested.
       `IdentityCredential` exists, but the request hangs with nothing
       shown, so sites that use it for "Sign in with Google" wait forever.

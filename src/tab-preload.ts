@@ -113,7 +113,10 @@ if (
 // ---- What websites see of the browser (in the page's own world). Things
 // Electron has no working service behind are removed, so sites use their
 // fallback instead of waiting for an answer that never comes.
-function pageFixes(permissionStates: () => Record<string, string>) {
+function pageFixes(
+  permissionStates: () => Record<string, string>,
+  showDialog: (kind: string, message: string, initial: string) => unknown,
+) {
   const w = window as unknown as Record<string, unknown>;
   // No payment sheet in Electron: sites show their own card form.
   delete w.PaymentRequest;
@@ -138,6 +141,33 @@ function pageFixes(permissionStates: () => Record<string, string>) {
     'Proofreader',
   ]) {
     delete w[name];
+  }
+
+  // alert(), confirm() and prompt() in Terra's question bar (prompt has no
+  // answer at all in Electron). Same names, lengths and return types.
+  const boxes = {
+    alert(message?: unknown) {
+      showDialog('alert', String(message ?? ''), '');
+    },
+    confirm(message?: unknown) {
+      return showDialog('confirm', String(message ?? ''), '') === true;
+    },
+    prompt(message?: unknown, initial?: unknown) {
+      const answer = showDialog(
+        'prompt',
+        String(message ?? ''),
+        initial === undefined ? '' : String(initial),
+      );
+      return typeof answer === 'string' ? answer : null;
+    },
+  };
+  for (const name of ['alert', 'confirm', 'prompt'] as const) {
+    Object.defineProperty(w, name, {
+      configurable: true,
+      writable: true,
+      enumerable: true,
+      value: boxes[name],
+    });
   }
 
   // "denied" only when the user really blocked the site; a site nobody
@@ -202,7 +232,11 @@ if (/^https?:$/.test(location.protocol)) {
   try {
     contextBridge.executeInMainWorld({
       func: pageFixes,
-      args: [() => ipcRenderer.sendSync('terra:permission-states')],
+      args: [
+        () => ipcRenderer.sendSync('terra:permission-states'),
+        (kind: string, message: string, initial: string) =>
+          ipcRenderer.sendSync('terra:dialog', kind, message, initial),
+      ],
     });
   } catch {
     // Not available: the page just sees the browser as it is.

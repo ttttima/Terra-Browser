@@ -352,6 +352,7 @@ terra.on<Notice | null>('terra:notice', (notice) => {
     element.placeholder = field.label;
     element.ariaLabel = field.label;
     element.spellcheck = false;
+    element.value = field.value ?? '';
     return element;
   });
   let choice: HTMLSelectElement | null = null;
@@ -383,6 +384,11 @@ terra.on<Notice | null>('terra:notice', (notice) => {
   for (const element of inputs) {
     element.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') answer(notice.actions[0].id);
+      // Escape = the way out, when the question has one.
+      const out = notice.actions.find((a) =>
+        ['cancel', 'close', 'later'].includes(a.id),
+      );
+      if (event.key === 'Escape' && out) answer(out.id);
     });
   }
   noticeControls.replaceChildren(
@@ -390,7 +396,9 @@ terra.on<Notice | null>('terra:notice', (notice) => {
     ...(choice ? [choice] : []),
     ...buttons,
   );
-  (inputs[0] ?? null)?.focus();
+  const first = inputs[0] ?? null;
+  first?.focus();
+  first?.select();
 });
 
 // ---------------------------------------------------------------- dropping
