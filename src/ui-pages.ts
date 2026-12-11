@@ -39,6 +39,8 @@ const startup = $<HTMLSelectElement>('#setting-startup');
 const suggestions = $<HTMLInputElement>('#setting-search-suggestions');
 const suggestionsText = $<HTMLElement>('#search-suggestions-text');
 const blockAds = $<HTMLInputElement>('#setting-block-ads');
+const gpc = $<HTMLInputElement>('#setting-gpc');
+const secureDns = $<HTMLInputElement>('#setting-secure-dns');
 const offerPasswords = $<HTMLInputElement>('#setting-offer-passwords');
 const autofillPasswords = $<HTMLInputElement>('#setting-autofill-passwords');
 const clearOnExit = $<HTMLInputElement>('#setting-clear-on-exit');
@@ -49,6 +51,8 @@ window.browser.onSettingsChanged((settings: Settings) => {
   suggestions.checked = settings.searchSuggestions;
   suggestionsText.textContent = `Sends what you type in the address bar to ${SEARCH_ENGINES[settings.searchEngine].name}`;
   blockAds.checked = settings.blockAds;
+  gpc.checked = settings.sendGpc;
+  secureDns.checked = settings.secureDns;
   offerPasswords.checked = settings.offerPasswords;
   autofillPasswords.checked = settings.autofillPasswords;
   autofillPasswords.disabled = !settings.offerPasswords;
@@ -66,6 +70,10 @@ suggestions.addEventListener('change', () =>
 );
 blockAds.addEventListener('change', () =>
   update({ blockAds: blockAds.checked }),
+);
+gpc.addEventListener('change', () => update({ sendGpc: gpc.checked }));
+secureDns.addEventListener('change', () =>
+  update({ secureDns: secureDns.checked }),
 );
 offerPasswords.addEventListener('change', () =>
   update({ offerPasswords: offerPasswords.checked }),

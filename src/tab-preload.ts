@@ -94,19 +94,15 @@ function chromeLikeSignIn(version: string) {
     };
   }
 }
-// The Chrome Web Store too: it only offers "Add to Chrome" to Chrome.
-if (
-  window === window.top &&
-  (location.hostname === 'accounts.google.com' ||
-    location.hostname === 'chromewebstore.google.com')
-) {
+// Every website sees the browser the way Chrome shows itself to it.
+if (window === window.top && /^https?:$/.test(location.protocol)) {
   try {
     contextBridge.executeInMainWorld({
       func: chromeLikeSignIn,
       args: [process.versions.chrome],
     });
   } catch {
-    // Not available: sign-in may be refused, nothing else changes.
+    // Not available: some sites may call this an unsupported browser.
   }
 }
 
@@ -116,6 +112,7 @@ if (
 function pageFixes(
   permissionStates: () => Record<string, string>,
   showDialog: (kind: string, message: string, initial: string) => unknown,
+  flags: { gpc: boolean; languages: string[] },
 ) {
   const w = window as unknown as Record<string, unknown>;
   // No payment sheet in Electron: sites show their own card form.
@@ -167,6 +164,28 @@ function pageFixes(
       writable: true,
       enumerable: true,
       value: boxes[name],
+    });
+  }
+
+  // The page sees the same languages the requests send.
+  const languages = Object.freeze([...flags.languages]);
+  Object.defineProperty(Navigator.prototype, 'languages', {
+    configurable: true,
+    enumerable: true,
+    get: () => languages,
+  });
+  Object.defineProperty(Navigator.prototype, 'language', {
+    configurable: true,
+    enumerable: true,
+    get: () => languages[0],
+  });
+
+  // "Ask sites not to sell or share my data" (Settings, Privacy).
+  if (flags.gpc) {
+    Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', {
+      configurable: true,
+      enumerable: true,
+      get: () => true,
     });
   }
 
@@ -236,6 +255,7 @@ if (/^https?:$/.test(location.protocol)) {
         () => ipcRenderer.sendSync('terra:permission-states'),
         (kind: string, message: string, initial: string) =>
           ipcRenderer.sendSync('terra:dialog', kind, message, initial),
+        ipcRenderer.sendSync('terra:page-flags'),
       ],
     });
   } catch {

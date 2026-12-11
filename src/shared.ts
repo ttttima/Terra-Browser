@@ -581,6 +581,12 @@ export interface Settings {
   offerPasswords: boolean;
   /** Fill in the saved login by itself when a site has only one. */
   autofillPasswords: boolean;
+  /** Ask sites not to sell or share your data (Sec-GPC header). */
+  sendGpc: boolean;
+  /** Look site names up over an encrypted connection when possible. */
+  secureDns: boolean;
+  /** Languages sent to sites, "en-US, pl"; empty follows Windows. */
+  languages: string;
   /** Delete cookies, cache and site data when Terra closes. */
   clearOnExit: boolean;
   /** Download new versions in the background and offer to restart. */
@@ -632,6 +638,9 @@ export const DEFAULT_SETTINGS: Settings = {
   startup: 'restore',
   searchSuggestions: false,
   blockAds: true,
+  sendGpc: false,
+  secureDns: true,
+  languages: '',
   offerPasswords: true,
   autofillPasswords: true,
   clearOnExit: false,

@@ -93,17 +93,19 @@ days), **No** (not possible in Electron, or against Terra's rules).
       small bar with the address, the asked size, and the question bar.
       **M**
       Done: pop-ups open at the size the site asked for (kept on screen, placed below the question bar), their window title is "host - page title" (no address bar), questions from them (camera, microphone, screen, devices, HTTP sign-in) appear in the opener's tab marked "In a pop-up:", and a failed load shows Terra's error page. Tested size, title and a camera question + Allow; the failed-load page is not tested. Still missing: password filling in pop-ups.
-- [ ] **1.14 Sites are told only one language.** Tested. The
+- [x] **1.14 Sites are told only one language.** Tested. The
       `Accept-Language` header is `en-US`, while the page sees
       `en-US, pl`. Chrome sends the whole list. There's no language
       setting. Fix: send the full list, add a Languages setting (also for
       spell check, which follows Windows today). **S**
-- [ ] **1.15 Terra doesn't call itself Chrome.** Tested. `window.chrome` is
+      Done: new Languages setting (Settings, Navigation); sites get it in Accept-Language and navigator.language(s), spell check follows it too; empty follows Windows. Tested with de-DE, fr.
+- [x] **1.15 Terra doesn't call itself Chrome.** Tested. `window.chrome` is
       an empty object and the brand list says only "Chromium". Sites that
       check for "Google Chrome" may show "unsupported browser". Terra
       already adds the brand for Google sign-in and the Web Store only.
       Fix: do it for every site, and fill `window.chrome` the same way.
       **S**
+      Done: every request names Google Chrome in sec-ch-ua (one header listener for all http and https requests, signInHeaders in main.ts) and every top page gets the Chrome brand list and window.chrome.app / csi / loadTimes. Tested.
 - [ ] **1.16 Location may not work.** Unchecked (the test window was
       hidden, so the request waited). Electron ships without Google's
       location service. Test on a real site; if it fails, use Windows'
@@ -144,11 +146,13 @@ days), **No** (not possible in Electron, or against Terra's rules).
       Done: private IP addresses and plain names with a port or path go to http://; an address typed without a scheme that fails to connect over https (connection, SSL or timeout errors, not certificate errors) is tried once as http. Tested with an IP that only has http. Plain names with no dot, port or path are still searches.
 - [ ] **2.5 No third-party cookie setting.** Code. Chrome has one and blocks
       them in Incognito. Terra's private tabs allow them. **M**
-- [ ] **2.6 No "Do Not Track" / Global Privacy Control.** Tested: both are
+- [x] **2.6 No "Do Not Track" / Global Privacy Control.** Tested: both are
       unset. Fix: a switch that adds the `Sec-GPC` header. **S**
-- [ ] **2.7 No secure DNS.** Code. Chrome looks names up over HTTPS when
+      Done: Privacy switch "Ask sites not to sell or share your data": adds Sec-GPC: 1 to requests and sets navigator.globalPrivacyControl (tested).
+- [x] **2.7 No secure DNS.** Code. Chrome looks names up over HTTPS when
       your provider supports it. Fix: `app.configureHostResolver`, with a
       setting. **S**
+      Done: Privacy switch "Secure DNS" (on by default) calls app.configureHostResolver with secureDnsMode automatic or off. The call works; whether a lookup really used DNS over HTTPS was not measured.
 - [ ] **2.8 Client certificates are picked without asking.** Code. There's
       no `select-client-certificate` handler, so Electron sends the first
       one. Chrome asks which. **S**

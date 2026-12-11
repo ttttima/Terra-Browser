@@ -366,6 +366,16 @@ function saveSettings() {
   }
 }
 
+/** "en-US, pl": language codes only, at most eight; "" = follow Windows. */
+function cleanLanguages(value: unknown) {
+  if (typeof value !== 'string') return '';
+  return value
+    .split(/[,\s]+/)
+    .filter((code) => /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/.test(code))
+    .slice(0, 8)
+    .join(', ');
+}
+
 /** Never trust values coming from the UI or from disk. */
 function sanitizeSettings(value: Partial<Settings>): Settings {
   const engine = value.searchEngine;
@@ -428,6 +438,9 @@ function sanitizeSettings(value: Partial<Settings>): Settings {
     startup: value.startup === 'newTab' ? 'newTab' : 'restore',
     searchSuggestions: value.searchSuggestions === true,
     blockAds: value.blockAds !== false,
+    sendGpc: value.sendGpc === true,
+    secureDns: value.secureDns !== false,
+    languages: cleanLanguages(value.languages),
     offerPasswords: value.offerPasswords !== false,
     autofillPasswords: value.autofillPasswords !== false,
     clearOnExit: value.clearOnExit === true,
@@ -1445,13 +1458,9 @@ const GOOGLE_SIGN_OUT =
 
 // Google's sign-in refuses browsers it doesn't know ("This browser or app
 // may not be secure"). Terra's engine is Chrome's, but its brand list
-// ("client hints") says only "Chromium". On accounts.google.com the
-// requests also name "Google Chrome", like Chrome itself; tab-preload.ts
-// does the same for the page's scripts and fills in window.chrome.
-const SIGN_IN_URLS = [
-  'https://accounts.google.com/*',
-  'https://chromewebstore.google.com/*',
-];
+// ("client hints") says only "Chromium". Every request also names "Google
+// Chrome", like Chrome itself; tab-preload.ts does the same for the page's
+// scripts and fills in window.chrome.
 const CHROME_VERSION = process.versions.chrome;
 
 /** Adds "Google Chrome" to a sec-ch-ua brand list (major or full versions). */
@@ -1461,22 +1470,63 @@ function withChromeBrand(list: string, full: boolean) {
   return `${list}, "Google Chrome";v="${version}"`;
 }
 
+/**
+ * Changes to every request's headers (the only listener this session can
+ * have): the brand list says "Google Chrome" like Chrome's own (sites
+ * refuse browsers they don't know), and "Sec-GPC" when asked for.
+ */
 function signInHeaders(ses: Session) {
   ses.webRequest.onBeforeSendHeaders(
-    { urls: SIGN_IN_URLS },
+    { urls: ['http://*/*', 'https://*/*'] },
     (details, callback) => {
-      const headers = { ...details.requestHeaders };
+      const headers = details.requestHeaders;
+      let changed = false;
       for (const name of Object.keys(headers)) {
         const lower = name.toLowerCase();
         if (lower === 'sec-ch-ua') {
           headers[name] = withChromeBrand(headers[name], false);
+          changed = true;
         } else if (lower === 'sec-ch-ua-full-version-list') {
           headers[name] = withChromeBrand(headers[name], true);
+          changed = true;
         }
       }
-      callback({ requestHeaders: headers });
+      if (settings.sendGpc) {
+        headers['Sec-GPC'] = '1';
+        changed = true;
+      }
+      callback(changed ? { requestHeaders: headers } : {});
     },
   );
+}
+
+/** Languages for sites and spell check: the setting, or Windows' own. */
+function currentLanguages() {
+  const chosen = settings.languages
+    ? settings.languages.split(', ')
+    : app.getPreferredSystemLanguages();
+  return chosen.length ? chosen : ['en-US'];
+}
+
+function applyLanguages() {
+  const languages = currentLanguages();
+  const sessions = [session.defaultSession];
+  if (privateSessionReady) {
+    sessions.push(session.fromPartition(PRIVATE_PARTITION));
+  }
+  for (const ses of sessions) {
+    ses.setUserAgent(ses.getUserAgent(), languages.join(','));
+    const available = new Set(ses.availableSpellCheckerLanguages);
+    const spelling = languages.filter((code) => available.has(code));
+    if (spelling.length) ses.setSpellCheckerLanguages(spelling);
+  }
+}
+
+/** DNS over HTTPS where the system's DNS provider supports it. */
+function applySecureDns() {
+  app.configureHostResolver({
+    secureDnsMode: settings.secureDns ? 'automatic' : 'off',
+  });
 }
 
 function openGooglePage(url: string) {
@@ -3409,6 +3459,7 @@ function setUpPrivateSession() {
   if (privateSessionReady) return;
   privateSessionReady = true;
   setUpSession(session.fromPartition(PRIVATE_PARTITION), true);
+  applyLanguages();
 }
 
 /** The last private tab closed: forget everything it did. */
@@ -4162,7 +4213,11 @@ function setUpIpc() {
     const beforeRounded = settings.roundedCorners;
     const beforeBackground = windowBackgroundKey();
     const beforeDark = settings.forceDark;
+    const beforeLanguages = settings.languages;
+    const beforeDns = settings.secureDns;
     settings = sanitizeSettings({ ...settings, ...changes });
+    if (settings.languages !== beforeLanguages) applyLanguages();
+    if (settings.secureDns !== beforeDns) applySecureDns();
     saveSettings();
     sendSettings();
     if (windowBackgroundKey() !== beforeBackground) {
@@ -4184,6 +4239,13 @@ function setUpIpc() {
   // Read-only, used by tab-preload.ts in every website tab.
   ipcMain.on('browser:force-dark-get', (event) => {
     event.returnValue = settings.forceDark;
+  });
+  // What a new page is told about the browser (tab-preload.ts).
+  ipcMain.on('terra:page-flags', (event) => {
+    event.returnValue = {
+      gpc: settings.sendGpc,
+      languages: currentLanguages(),
+    };
   });
   // alert(), confirm() and prompt() of a page (tab-preload.ts), shown in the
   // question bar. The page waits for the answer, like it does in Chrome.
@@ -4646,6 +4708,8 @@ app.whenReady().then(() => {
   initPasswords(() => sendToUi('terra:logins-changed', null));
   initAdblock();
   setUpSession(session.defaultSession, false);
+  applyLanguages();
+  applySecureDns();
   startExtensions();
   watchGoogleSignIn();
   setInterval(sleepUnusedTabs, 30_000);

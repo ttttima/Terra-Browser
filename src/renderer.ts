@@ -717,6 +717,7 @@ $('#sidebar').addEventListener(
 const settingsPage = $<HTMLElement>('#settings');
 const searchEngine = $<HTMLSelectElement>('#setting-search-engine');
 const homePage = $<HTMLInputElement>('#setting-home-page');
+const languages = $<HTMLInputElement>('#setting-languages');
 const sidebarCollapsed = $<HTMLInputElement>('#setting-sidebar-collapsed');
 const autoCompact = $<HTMLInputElement>('#setting-auto-compact');
 const showDividers = $<HTMLInputElement>('#setting-show-dividers');
@@ -852,6 +853,12 @@ homePage.addEventListener('change', () =>
 );
 homePage.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') homePage.blur();
+});
+languages.addEventListener('change', () =>
+  window.browser.updateSettings({ languages: languages.value }),
+);
+languages.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') languages.blur();
 });
 showDividers.addEventListener('change', () => {
   // Switch right away so it feels instant, then save.
@@ -1955,6 +1962,8 @@ window.browser.onSettingsChanged((settings) => {
   }
   searchEngine.value = settings.searchEngine;
   if (document.activeElement !== homePage) homePage.value = settings.homePage;
+  if (document.activeElement !== languages)
+    languages.value = settings.languages;
   sidebarCollapsed.checked = settings.sidebarCollapsed;
   autoCompact.checked = settings.autoCompactSidebar;
   updateAutoCompact({ enabled: settings.autoCompactSidebar });

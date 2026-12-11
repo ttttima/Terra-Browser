@@ -676,6 +676,21 @@
                 </label>
                 <label class="setting-row">
                   <span>
+                    <strong>Languages</strong>
+                    <small
+                      >Sent to websites, like "en-US, pl". Leave empty to follow
+                      Windows</small
+                    >
+                  </span>
+                  <input
+                    id="setting-languages"
+                    type="text"
+                    spellcheck="false"
+                    placeholder="Same as Windows"
+                  />
+                </label>
+                <label class="setting-row">
+                  <span>
                     <strong>When Terra starts</strong>
                     <small>Pick up where you left off, or start fresh</small>
                   </span>
@@ -875,6 +890,27 @@
                   </span>
                   <input
                     id="setting-block-ads"
+                    type="checkbox"
+                    class="switch"
+                  />
+                </label>
+                <label class="setting-row">
+                  <span>
+                    <strong>Ask sites not to sell or share your data</strong>
+                    <small>Sends the Global Privacy Control signal</small>
+                  </span>
+                  <input id="setting-gpc" type="checkbox" class="switch" />
+                </label>
+                <label class="setting-row">
+                  <span>
+                    <strong>Secure DNS</strong>
+                    <small
+                      >Look up site names over an encrypted connection when your
+                      provider supports it</small
+                    >
+                  </span>
+                  <input
+                    id="setting-secure-dns"
                     type="checkbox"
                     class="switch"
                   />
