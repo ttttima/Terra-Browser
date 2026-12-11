@@ -113,14 +113,97 @@ if (
 // ---- What websites see of the browser (in the page's own world). Things
 // Electron has no working service behind are removed, so sites use their
 // fallback instead of waiting for an answer that never comes.
-function pageFixes() {
+function pageFixes(permissionStates: () => Record<string, string>) {
   const w = window as unknown as Record<string, unknown>;
   // No payment sheet in Electron: sites show their own card form.
   delete w.PaymentRequest;
+  // No push service: sites that offer notifications while closed would
+  // wait for a subscription that never comes.
+  delete w.PushManager;
+  try {
+    delete (
+      ServiceWorkerRegistration.prototype as unknown as Record<string, unknown>
+    ).pushManager;
+  } catch {
+    // Not there in this page.
+  }
+  // Chrome's built-in AI models are not available here.
+  for (const name of [
+    'LanguageModel',
+    'Translator',
+    'Summarizer',
+    'LanguageDetector',
+    'Writer',
+    'Rewriter',
+    'Proofreader',
+  ]) {
+    delete w[name];
+  }
+
+  // "denied" only when the user really blocked the site; a site nobody
+  // asked yet is "prompt" (Notification.permission: "default"), like Chrome.
+  const OURS: Record<string, string> = {
+    geolocation: 'geolocation',
+    notifications: 'notifications',
+    camera: 'camera',
+    microphone: 'microphone',
+    'clipboard-read': 'clipboard-read',
+    midi: 'midi',
+    'idle-detection': 'idle-detection',
+    'window-management': 'window-management',
+  };
+  const permissions = navigator.permissions;
+  const query = permissions?.query;
+  if (typeof query === 'function') {
+    const wrapped = {
+      query(this: Permissions, descriptor: PermissionDescriptor) {
+        const name = OURS[String(descriptor?.name)];
+        return query.call(this, descriptor).then((status) => {
+          if (name && status.state === 'denied') {
+            Object.defineProperty(status, 'state', {
+              configurable: true,
+              get: () =>
+                permissionStates()[name] === 'prompt' ? 'prompt' : 'denied',
+            });
+          }
+          return status;
+        });
+      },
+    };
+    Object.defineProperty(Permissions.prototype, 'query', {
+      configurable: true,
+      writable: true,
+      enumerable: true,
+      value: wrapped.query,
+    });
+  }
+  const notification = Object.getOwnPropertyDescriptor(
+    Notification,
+    'permission',
+  );
+  if (notification?.get) {
+    const original = notification.get;
+    Object.defineProperty(Notification, 'permission', {
+      configurable: true,
+      enumerable: true,
+      get: {
+        permission(this: unknown) {
+          const value = original.call(this);
+          return value === 'denied' &&
+            permissionStates().notifications === 'prompt'
+            ? 'default'
+            : value;
+        },
+      }.permission,
+    });
+  }
 }
 if (/^https?:$/.test(location.protocol)) {
   try {
-    contextBridge.executeInMainWorld({ func: pageFixes, args: [] });
+    contextBridge.executeInMainWorld({
+      func: pageFixes,
+      args: [() => ipcRenderer.sendSync('terra:permission-states')],
+    });
   } catch {
     // Not available: the page just sees the browser as it is.
   }

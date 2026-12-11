@@ -3853,6 +3853,26 @@ function setUpIpc() {
   ipcMain.on('browser:force-dark-get', (event) => {
     event.returnValue = settings.forceDark;
   });
+  // What the page may be told about its permissions: Electron can only
+  // answer "allowed" or "denied", but a site nobody asked yet is "prompt"
+  // in Chrome. Asked again at every query, so a new answer shows at once.
+  ipcMain.on('terra:permission-states', (event) => {
+    const states: Record<string, string> = {};
+    const tab = tabs.find((t) => pageOf(t) === event.sender);
+    const origin = originOf(event.sender.getURL());
+    if (tab && origin) {
+      for (const name of Object.keys(PERMISSION_PHRASES)) {
+        const decision = decisionFor(tab.isPrivate, origin, name);
+        states[name] =
+          decision === 'allow'
+            ? 'granted'
+            : decision === 'block'
+              ? 'denied'
+              : 'prompt';
+      }
+    }
+    event.returnValue = states;
+  });
   ipcMain.handle(
     'browser:default-browser-get',
     async (event): Promise<DefaultBrowserState> => ({

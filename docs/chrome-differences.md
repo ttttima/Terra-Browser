@@ -15,7 +15,7 @@ days), **No** (not possible in Electron, or against Terra's rules).
 
 ## 1. Websites break or behave wrongly (fix first)
 
-- [ ] **1.1 Sites see every permission as already blocked.** Tested. On a
+- [x] **1.1 Sites see every permission as already blocked.** Tested. On a
       site that was never asked, `Notification.permission` is `denied` and
       `navigator.permissions.query` answers `denied` for location, camera,
       microphone, notifications, clipboard and MIDI. Chrome answers
@@ -24,6 +24,7 @@ days), **No** (not possible in Electron, or against Terra's rules).
       can only say yes or no. Fix: for sites with no saved decision, report
       `prompt` / `default` from the page side (`tab-preload.ts`, main
       world). **M**
+      Done: new IPC terra:permission-states plus a page script in tab-preload.ts (pageFixes) report prompt / default for sites nobody asked; tested allow, block and reset on the Privacy page.
 - [x] **1.2 A page with unsaved changes can't be left.** Tested. After one
       click on a page that uses `beforeunload` (mail being written, web
       editors, forms), a navigation was refused with no question shown.
@@ -74,10 +75,11 @@ days), **No** (not possible in Electron, or against Terra's rules).
       returns `false`. Chrome allows the first four without asking. Fix:
       add them to `AUTO_ALLOWED`; ask for local fonts. **S**
       Done: screen-wake-lock, sensors, background-sync and persistent-storage are allowed; storage access and local fonts stay as they are on purpose (storage access would undo third-party cookie blocking). Wake lock and persist() tested.
-- [ ] **1.12 Web push doesn't exist.** Tested: "push service not
+- [x] **1.12 Web push doesn't exist.** Tested: "push service not
       available". Sites can't notify you while their tab is closed.
       Electron has no push service on Windows. Fix: hide `PushManager` so
       sites don't offer it. **No** (real push), **S** (hiding)
+      Done: PushManager and ServiceWorkerRegistration.pushManager are removed from pages; service workers still register (tested).
 - [ ] **1.13 Pop-up windows are bare.** Code, partly tested. Sign-in and
       call windows open at a fixed 520x680 whatever size the site asked
       for, show no address, get no password filling, and every permission
@@ -103,9 +105,10 @@ days), **No** (not possible in Electron, or against Terra's rules).
 - [ ] **1.17 Voice typing may not work.** Unchecked. `SpeechRecognition`
       exists, but Electron has no speech service behind it. If it fails,
       hide it. **S**
-- [ ] **1.18 Chrome's built-in AI is there but empty.** Tested.
+- [x] **1.18 Chrome's built-in AI is there but empty.** Tested.
       `LanguageModel` says `unavailable`; `Translator.availability()`
       never answers. Fix: turn these features off. **S**
+      Done: LanguageModel, Translator, Summarizer, LanguageDetector, Writer, Rewriter and Proofreader are removed from pages (no blink feature name was tried; the page-script fallback was used).
 - [ ] **1.19 No Share from pages.** Tested: `navigator.share` is missing.
       Sites fall back to their own share buttons. Low priority. **M**
 
