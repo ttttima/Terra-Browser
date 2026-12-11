@@ -393,6 +393,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'idle-detection': 'Know when you are away',
   'window-management': 'Manage windows on your screens',
   openExternal: 'Open other apps',
+  popups: 'Open pop-ups',
 };
 
 // ---------------------------------------------------------------- toolbar

@@ -251,6 +251,10 @@ interface Tab {
   } | null;
   /** When it was last on screen (Date.now()), for sleeping unused tabs. */
   lastShown: number;
+  /** When the user last clicked or pressed a key in the page (pop-up blocker). */
+  lastInput: number;
+  /** Pop-ups the page tried to open without a click, waiting for an answer. */
+  blockedPopups: string[];
   /** The space it belongs to. */
   spaceId: string;
 }
@@ -1619,6 +1623,8 @@ function createTab(
     lazyUrl: options.lazyTitle !== undefined ? url : null,
     sleptHistory: null,
     lastShown: Date.now(),
+    lastInput: 0,
+    blockedPopups: [],
     spaceId,
   };
   if (options.lazyTitle) tab.title = options.lazyTitle;
@@ -1996,6 +2002,14 @@ function wireTab(tab: Tab) {
   };
   contents.on('focus', takeOverInSplit);
   contents.on('input-event', (_event, input) => {
+    if (
+      input.type === 'mouseDown' ||
+      input.type === 'keyDown' ||
+      input.type === 'rawKeyDown' ||
+      input.type === 'touchStart'
+    ) {
+      tab.lastInput = Date.now();
+    }
     if (input.type === 'mouseDown') takeOverInSplit();
     // The divider is let go over a page.
     if (input.type === 'mouseUp') endSplitDrag();
@@ -2097,6 +2111,7 @@ function wireTab(tab: Tab) {
   contents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return;
     dropNotices(tab.id, true);
+    tab.blockedPopups = [];
     if (!details.url.startsWith('data:')) tab.failedUrl = null;
     if (tab.isNewTab) {
       // First website in this tab: swap the search page for the web page.
@@ -2157,6 +2172,19 @@ function wireTab(tab: Tab) {
   contents.setWindowOpenHandler(({ url, disposition }) => {
     if (!isWebUrl(url)) {
       openOutsideLink(tab, url);
+      return { action: 'deny' };
+    }
+
+    // Pop-up blocker: a page may open a tab or window only just after the
+    // user clicked or pressed a key in it (a Ctrl+click or middle click is
+    // the user's own doing). Others wait for "Always allow" for the site.
+    if (
+      disposition !== 'background-tab' &&
+      Date.now() - tab.lastInput > POPUP_GRACE_MS &&
+      decisionFor(tab.isPrivate, originOf(contents.getURL()), 'popups') !==
+        'allow'
+    ) {
+      blockPopup(tab, url);
       return { action: 'deny' };
     }
 
@@ -2322,6 +2350,40 @@ function hostLabel(origin: string) {
   } catch {
     return '';
   }
+}
+
+/** A page may open pop-ups this long after the user's last click or key. */
+const POPUP_GRACE_MS = 5000;
+
+/** Asks about pop-ups a page opened by itself (and keeps them meanwhile). */
+function blockPopup(tab: Tab, url: string) {
+  if (tab.blockedPopups.length < 20) tab.blockedPopups.push(url);
+  const contents = pageOf(tab);
+  const origin = originOf(contents?.getURL() ?? '');
+  const site = hostLabel(origin) || 'This page';
+  const count = tab.blockedPopups.length;
+  void ask({
+    kind: 'popup-blocked',
+    tabId: tab.id,
+    text:
+      count === 1
+        ? `${site} tried to open a pop-up`
+        : `${site} tried to open ${count} pop-ups`,
+    actions: [
+      { id: 'allow', label: 'Always allow' },
+      { id: 'close', label: 'Close' },
+    ],
+  }).then((response) => {
+    // No answer: replaced by a newer question, or the page went elsewhere.
+    if (response.action !== 'allow' && response.action !== 'close') return;
+    const urls = tab.blockedPopups;
+    tab.blockedPopups = [];
+    if (response.action !== 'allow' || !origin) return;
+    rememberDecision(tab.isPrivate, origin, 'popups', 'allow');
+    for (const link of urls) {
+      createTab(link, { nextToActive: true, isPrivate: tab.isPrivate });
+    }
+  });
 }
 
 /** Popup windows (e.g. "Sign in with Google") opened by websites. */

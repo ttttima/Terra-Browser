@@ -32,11 +32,12 @@ days), **No** (not possible in Electron, or against Terra's rules).
       same way (not each tested). Closing the tab still works. Fix: handle
       `will-prevent-unload` in `wireTab` and ask Leave / Stay. **S**
       Done: a Leave / Stay question appears (will-prevent-unload in wireTab); Leave goes on, tested with a beforeunload page.
-- [ ] **1.3 No pop-up blocker.** Tested. A page opened two tabs and one
+- [x] **1.3 No pop-up blocker.** Tested. A page opened two tabs and one
       window with no click at all. Chrome blocks these and shows "Pop-up
       blocked". Fix: in `setWindowOpenHandler`, allow only shortly after a
       click or key press in that tab; otherwise ask in the question bar and
       remember the answer per site. **M**
+      Done: pop-ups opened more than 5 s after the user's last click or key are blocked with an Always allow / Close question (per site, saved on the Privacy page as Open pop-ups; private tabs remember it in memory only). Tested: blocked without a click, opens after a real click, Always allow opens the waiting ones and later ones.
 - [x] **1.4 Sound plays by itself.** Tested. `audio.play()` and
       `AudioContext` run with no click. Chrome blocks sound until you
       interact with the page. Fix: the `autoplay-policy` switch set to
