@@ -1767,53 +1767,81 @@ function saveBindings(
   window.browser.updateSettings({ bindings, customBindings: custom });
 }
 
-/** Binds a key to a built-in action or a custom shortcut. */
+/** Gives a key to a built-in action or a custom shortcut. */
 function setBinding(target: string, binding: string) {
-  const next = { ...currentBindings };
   // One thing per key: take it away from whatever had it.
-  for (const other of ACTIONS) {
-    if (binding && next[other.id] === binding) next[other.id] = '';
-  }
+  const next = Object.fromEntries(
+    ACTIONS.map((other) => [
+      other.id,
+      currentBindings[other.id].filter((key) => key !== binding),
+    ]),
+  ) as typeof currentBindings;
   const custom = customBindings.map((c) =>
-    binding && c.binding === binding ? { ...c, binding: '' } : c,
+    c.binding === binding ? { ...c, binding: '' } : c,
   );
   if (target.startsWith('custom:')) {
     const id = target.slice('custom:'.length);
     const index = custom.findIndex((c) => c.id === id);
     if (index !== -1) custom[index] = { ...custom[index], binding };
   } else {
-    next[target as ActionId] = binding;
+    next[target as ActionId] = [...next[target as ActionId], binding];
   }
   saveBindings(next, custom);
 }
 
-/** The key cap button + remove button used by every shortcut row. */
-function bindingControls(target: string, value: string, name: string) {
+/** Takes one key away from an action, or empties a custom shortcut. */
+function removeBinding(target: string, binding: string) {
+  if (target.startsWith('custom:')) {
+    const id = target.slice('custom:'.length);
+    return saveBindings(
+      currentBindings,
+      customBindings.map((c) => (c.id === id ? { ...c, binding: '' } : c)),
+    );
+  }
+  saveBindings({
+    ...currentBindings,
+    [target]: currentBindings[target as ActionId].filter(
+      (key) => key !== binding,
+    ),
+  });
+}
+
+/** The keys of a shortcut row as chips, each with a remove button, and an add button. */
+function bindingControls(target: string, keys: string[], name: string) {
   const controls = document.createElement('div');
   controls.className = 'binding-controls';
 
-  const button = document.createElement('button');
-  button.className = 'binding';
-  button.classList.toggle('unset', !value);
-  button.classList.toggle('recording', recording === target);
-  button.textContent =
-    recording === target ? 'Press a key or mouse button' : bindingLabel(value);
-  button.title = 'Click, then press a key or mouse side button';
-  button.addEventListener('click', () => {
+  for (const key of keys) {
+    const chip = document.createElement('span');
+    chip.className = 'binding';
+    const label = document.createElement('span');
+    label.textContent = bindingLabel(key);
+    const clear = document.createElement('button');
+    clear.className = 'icon-button binding-clear';
+    clear.title = 'Remove';
+    clear.ariaLabel = `Remove ${bindingLabel(key)} from ${name}`;
+    clear.innerHTML = CLOSE_ICON;
+    clear.addEventListener('click', () => removeBinding(target, key));
+    chip.append(label, clear);
+    controls.append(chip);
+  }
+
+  const add = document.createElement('button');
+  const recordingThis = recording === target;
+  add.className = recordingThis ? 'binding recording' : 'icon-button';
+  if (recordingThis) {
+    add.textContent = 'Press a key or mouse button';
+  } else {
+    add.innerHTML = icon('plus');
+  }
+  add.title = 'Click, then press a key or mouse side button';
+  add.ariaLabel = `Add a shortcut for ${name}`;
+  add.addEventListener('click', () => {
     recording = target;
     window.browser.setRecordingBinding(true);
     renderBindings();
   });
-
-  const clear = document.createElement('button');
-  clear.className = 'icon-button binding-clear';
-  clear.title = 'Remove';
-  clear.ariaLabel = `Remove ${name} shortcut`;
-  clear.innerHTML = CLOSE_ICON;
-  clear.disabled = !value;
-  clear.addEventListener('click', () => setBinding(target, ''));
-
-  controls.append(button, clear);
+  controls.append(add);
   return controls;
 }
 
@@ -1867,22 +1895,22 @@ function renderBindings() {
 
       const controls = bindingControls(
         `custom:${custom.id}`,
-        custom.binding,
+        custom.binding ? [custom.binding] : [],
         custom.url || 'custom',
       );
-      // On a custom row, the remove button deletes the whole shortcut.
-      const remove =
-        controls.querySelector<HTMLButtonElement>('.binding-clear')!;
-      const fresh = remove.cloneNode(true) as HTMLButtonElement;
-      fresh.disabled = false;
-      fresh.title = 'Delete shortcut';
-      fresh.addEventListener('click', () =>
+      // The remove button at the end deletes the whole shortcut.
+      const remove = document.createElement('button');
+      remove.className = 'icon-button';
+      remove.title = 'Delete shortcut';
+      remove.ariaLabel = 'Delete shortcut';
+      remove.innerHTML = CLOSE_ICON;
+      remove.addEventListener('click', () =>
         saveBindings(
           currentBindings,
           customBindings.filter((c) => c.id !== custom.id),
         ),
       );
-      remove.replaceWith(fresh);
+      controls.append(remove);
 
       row.append(url, controls);
       return row;

@@ -1,7 +1,7 @@
 // "Show shortcuts" (Settings → Navigation, Shortcuts card): button tooltips
 // end with the key that does the same thing, like "New tab (Ctrl+T)". The
 // right-click menu shows them too, from main.ts. Off: plain tooltips.
-import { bindingLabel, type ActionId, type Settings } from './shared';
+import { bindingLabel, shownKey, type ActionId, type Settings } from './shared';
 import { $ } from './ui-common';
 
 let settings: Pick<Settings, 'showShortcuts' | 'bindings'> | null = null;
@@ -14,7 +14,9 @@ export function setHintedTitle(
 ) {
   element.dataset.title = title;
   element.dataset.shortcut = action;
-  const binding = settings?.showShortcuts ? settings.bindings[action] : '';
+  const binding = settings?.showShortcuts
+    ? shownKey(settings.bindings[action])
+    : '';
   element.title = binding ? `${title} (${bindingLabel(binding)})` : title;
 }
 

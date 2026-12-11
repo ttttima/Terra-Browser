@@ -966,31 +966,29 @@ button.danger:hover:not(:disabled) {
 
 .binding-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-1);
 }
 
-/* A key cap: what the action is bound to. Click to record a new one. */
+/* A key cap: one key an action is bound to, with a button to remove it. */
 .binding {
-  min-width: 128px;
-  padding: 0 var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control);
+  padding: 0 var(--space-1) 0 var(--space-3);
   border: 1px solid var(--input-border);
+  border-radius: var(--radius);
   background: var(--input-bg);
+  color: var(--text);
   font-family: ui-monospace, Consolas, monospace;
   font-size: var(--text-sm);
 }
 
-.binding:hover:not(:disabled) {
-  border-color: var(--muted);
-  background: var(--input-bg);
-}
-
-.binding.unset {
-  color: var(--muted);
-  font-family: inherit;
-}
-
 .binding.recording {
+  padding: 0 var(--space-3);
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text-strong);
@@ -1002,10 +1000,6 @@ button.danger:hover:not(:disabled) {
   height: var(--control-sm);
   min-width: var(--control-sm);
   border-radius: var(--radius-sm);
-}
-
-.binding-clear:disabled {
-  visibility: hidden;
 }
 
 /* Custom shortcut: the link takes the label's place on the left. */

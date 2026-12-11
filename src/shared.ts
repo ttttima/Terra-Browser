@@ -140,48 +140,75 @@ export interface PageEdges {
  * shortcuts as defaults. Every one can be changed or cleared in Settings.
  */
 export const ACTIONS = [
-  { id: 'reload', label: 'Refresh', binding: 'F5' },
-  { id: 'back', label: 'Back', binding: 'Mouse4' },
-  { id: 'forward', label: 'Forward', binding: 'Mouse5' },
-  { id: 'hardReload', label: 'Refresh without cache', binding: 'Ctrl+F5' },
-  { id: 'newTab', label: 'New tab', binding: 'Ctrl+T' },
-  { id: 'privateTab', label: 'New private tab', binding: 'Ctrl+Shift+N' },
-  { id: 'closeTab', label: 'Close tab', binding: 'Ctrl+W' },
-  { id: 'reopenTab', label: 'Reopen closed tab', binding: 'Ctrl+Shift+T' },
-  { id: 'duplicateTab', label: 'Duplicate tab', binding: '' },
-  { id: 'pinTab', label: 'Pin or unpin tab', binding: '' },
-  { id: 'muteTab', label: 'Mute or unmute tab', binding: 'Ctrl+M' },
-  { id: 'nextTab', label: 'Next tab', binding: 'Ctrl+Tab' },
-  { id: 'previousTab', label: 'Previous tab', binding: 'Ctrl+Shift+Tab' },
-  { id: 'nextSpace', label: 'Next space', binding: '' },
-  { id: 'previousSpace', label: 'Previous space', binding: '' },
-  { id: 'splitView', label: 'Split view with last tab', binding: '' },
-  { id: 'sleepTab', label: 'Put other tabs to sleep', binding: '' },
-  { id: 'focusAddress', label: 'Address bar', binding: 'Ctrl+L' },
-  { id: 'find', label: 'Find on page', binding: 'Ctrl+F' },
-  { id: 'bookmarkPage', label: 'Bookmark this page', binding: 'Ctrl+D' },
-  { id: 'print', label: 'Print', binding: 'Ctrl+P' },
-  { id: 'savePage', label: 'Save page as', binding: 'Ctrl+S' },
-  { id: 'openFile', label: 'Open file', binding: 'Ctrl+O' },
-  { id: 'viewSource', label: 'View page source', binding: 'Ctrl+U' },
-  { id: 'toggleSidebar', label: 'Compact sidebar', binding: '' },
-  { id: 'fullScreen', label: 'Full screen', binding: 'F11' },
-  { id: 'openSettings', label: 'Settings', binding: 'Ctrl+,' },
-  { id: 'openHistory', label: 'History', binding: 'Ctrl+H' },
-  { id: 'openDownloads', label: 'Downloads', binding: 'Ctrl+J' },
-  { id: 'openBookmarks', label: 'Bookmarks', binding: 'Ctrl+Shift+O' },
-  { id: 'openPasswords', label: 'Passwords', binding: '' },
-  { id: 'zoomIn', label: 'Zoom in', binding: 'Ctrl+=' },
-  { id: 'zoomOut', label: 'Zoom out', binding: 'Ctrl+-' },
-  { id: 'zoomReset', label: 'Reset zoom', binding: 'Ctrl+0' },
-  { id: 'devTools', label: 'Developer tools', binding: 'F12' },
+  { id: 'reload', label: 'Refresh', keys: ['F5', 'Ctrl+R'] },
+  { id: 'back', label: 'Back', keys: ['Mouse4', 'Alt+ArrowLeft'] },
+  { id: 'forward', label: 'Forward', keys: ['Mouse5', 'Alt+ArrowRight'] },
+  {
+    id: 'hardReload',
+    label: 'Refresh without cache',
+    keys: ['Ctrl+F5', 'Ctrl+Shift+R', 'Shift+F5'],
+  },
+  { id: 'newTab', label: 'New tab', keys: ['Ctrl+T'] },
+  { id: 'privateTab', label: 'New private tab', keys: ['Ctrl+Shift+N'] },
+  { id: 'closeTab', label: 'Close tab', keys: ['Ctrl+W'] },
+  { id: 'reopenTab', label: 'Reopen closed tab', keys: ['Ctrl+Shift+T'] },
+  { id: 'duplicateTab', label: 'Duplicate tab', keys: [] },
+  { id: 'pinTab', label: 'Pin or unpin tab', keys: [] },
+  { id: 'muteTab', label: 'Mute or unmute tab', keys: ['Ctrl+M'] },
+  { id: 'nextTab', label: 'Next tab', keys: ['Ctrl+Tab', 'Ctrl+PageDown'] },
+  {
+    id: 'previousTab',
+    label: 'Previous tab',
+    keys: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'],
+  },
+  { id: 'goTab1', label: 'Go to tab 1', keys: ['Ctrl+1'] },
+  { id: 'goTab2', label: 'Go to tab 2', keys: ['Ctrl+2'] },
+  { id: 'goTab3', label: 'Go to tab 3', keys: ['Ctrl+3'] },
+  { id: 'goTab4', label: 'Go to tab 4', keys: ['Ctrl+4'] },
+  { id: 'goTab5', label: 'Go to tab 5', keys: ['Ctrl+5'] },
+  { id: 'goTab6', label: 'Go to tab 6', keys: ['Ctrl+6'] },
+  { id: 'goTab7', label: 'Go to tab 7', keys: ['Ctrl+7'] },
+  { id: 'goTab8', label: 'Go to tab 8', keys: ['Ctrl+8'] },
+  { id: 'goLastTab', label: 'Go to last tab', keys: ['Ctrl+9'] },
+  { id: 'nextSpace', label: 'Next space', keys: [] },
+  { id: 'previousSpace', label: 'Previous space', keys: [] },
+  { id: 'splitView', label: 'Split view with last tab', keys: [] },
+  { id: 'sleepTab', label: 'Put other tabs to sleep', keys: [] },
+  { id: 'focusAddress', label: 'Address bar', keys: ['Ctrl+L', 'Alt+D', 'F6'] },
+  { id: 'find', label: 'Find on page', keys: ['Ctrl+F'] },
+  { id: 'findNext', label: 'Find next', keys: ['Ctrl+G', 'F3'] },
+  {
+    id: 'findPrevious',
+    label: 'Find previous',
+    keys: ['Ctrl+Shift+G', 'Shift+F3'],
+  },
+  { id: 'bookmarkPage', label: 'Bookmark this page', keys: ['Ctrl+D'] },
+  { id: 'print', label: 'Print', keys: ['Ctrl+P'] },
+  { id: 'savePage', label: 'Save page as', keys: ['Ctrl+S'] },
+  { id: 'openFile', label: 'Open file', keys: ['Ctrl+O'] },
+  { id: 'viewSource', label: 'View page source', keys: ['Ctrl+U'] },
+  { id: 'toggleSidebar', label: 'Compact sidebar', keys: [] },
+  { id: 'fullScreen', label: 'Full screen', keys: ['F11'] },
+  { id: 'openSettings', label: 'Settings', keys: ['Ctrl+,'] },
+  { id: 'openHistory', label: 'History', keys: ['Ctrl+H'] },
+  { id: 'openDownloads', label: 'Downloads', keys: ['Ctrl+J'] },
+  { id: 'openBookmarks', label: 'Bookmarks', keys: ['Ctrl+Shift+O'] },
+  { id: 'openPasswords', label: 'Passwords', keys: [] },
+  {
+    id: 'zoomIn',
+    label: 'Zoom in',
+    keys: ['Ctrl+=', 'Ctrl++', 'Ctrl+Shift++'],
+  },
+  { id: 'zoomOut', label: 'Zoom out', keys: ['Ctrl+-'] },
+  { id: 'zoomReset', label: 'Reset zoom', keys: ['Ctrl+0'] },
+  { id: 'devTools', label: 'Developer tools', keys: ['F12', 'Ctrl+Shift+I'] },
 ] as const;
 
 /**
  * Bumped when new default shortcuts are added, so people who saved settings
  * before get the new defaults for actions they never set themselves.
  */
-export const BINDINGS_VERSION = 2;
+export const BINDINGS_VERSION = 3;
 
 /** A user-made shortcut: press it to open \`url\` in a new tab. */
 export interface CustomBinding {
@@ -191,11 +218,12 @@ export interface CustomBinding {
 }
 
 export type ActionId = (typeof ACTIONS)[number]['id'];
-export type Bindings = Record<ActionId, string>;
+/** Every action's keys (an action can have several, or none). */
+export type Bindings = Record<ActionId, string[]>;
 
 export function defaultBindings(): Bindings {
   return Object.fromEntries(
-    ACTIONS.map((action) => [action.id, action.binding]),
+    ACTIONS.map((action) => [action.id, [...action.keys]]),
   ) as Bindings;
 }
 
@@ -235,6 +263,11 @@ export function keyCombo(press: {
   ]
     .filter(Boolean)
     .join('+');
+}
+
+/** The key shown in a tooltip or menu: the first one from the keyboard. */
+export function shownKey(keys: readonly string[] | undefined) {
+  return keys?.find((key) => !key.startsWith('Mouse')) ?? keys?.[0] ?? '';
 }
 
 /** How a binding is shown in settings. */

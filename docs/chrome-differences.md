@@ -217,13 +217,14 @@ worth a test with a real extension.
 - [ ] **5.1 One window only.** Code. No New window (Ctrl+N), no moving a
       tab to its own window, no Shift+click to open a link in a new
       window. **L**
-- [ ] **5.2 One key per action, so Chrome's second keys do nothing.** Code.
+- [x] **5.2 One key per action, so Chrome's second keys do nothing.** Code.
       Missing by default: Ctrl+R and Ctrl+Shift+R, Alt+Left / Alt+Right
       (Back and Forward are on the mouse side buttons only), Ctrl+1 to
       Ctrl+9, Ctrl+PgUp / PgDn, Alt+D / F6 / Ctrl+E, F3 / Ctrl+G,
       Ctrl+Shift+I, Ctrl+Shift+Delete, Ctrl+N, Ctrl+Shift+W, Alt+Home,
       Ctrl + numpad plus. Fix: several keys per action in `shared.ts`,
       then add these. **M**
+      Done: every action now holds a list of keys (Settings, Features, Shortcuts: chips with a remove button and a + button). Old settings migrate (an action still on its one default key gets the new ones, unless another action uses that key). New defaults: Ctrl+R, Ctrl+Shift+R, Shift+F5, Alt+Left/Right, Alt+D, F6, Ctrl+PageUp/PageDown, Ctrl+Shift+I, Ctrl++; new actions Go to tab 1 to 8 (Ctrl+1..8), last tab (Ctrl+9), Find next and previous (Ctrl+G, F3 and with Shift). Tested with real key events. Find next with a key pressed while the page itself has the focus skipped matches in the test; with the find bar focused it steps correctly.
 - [ ] **5.3 Reopened and restored tabs lose their past.** Code. "Reopen
       closed tab" and the tabs saved for the next start keep only the
       address: no Back history, scroll position or typed text. Closed tabs

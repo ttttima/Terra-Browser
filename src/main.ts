@@ -136,6 +136,7 @@ import {
   BINDINGS_VERSION,
   MOUSE_BUTTONS,
   defaultBindings,
+  shownKey,
   keyCombo,
   type ActionId,
   type Bindings,
@@ -337,7 +338,7 @@ function loadSettings() {
     const saved = JSON.parse(text);
     settings = sanitizeSettings({ ...DEFAULT_SETTINGS, ...saved });
     if (!(Number(saved.bindingsVersion) >= BINDINGS_VERSION)) {
-      addNewDefaultBindings();
+      addNewDefaultBindings(Number(saved.bindingsVersion) || 1);
       saveSettings();
     }
   } catch {
@@ -346,19 +347,29 @@ function loadSettings() {
 }
 
 /**
- * Settings saved by an older Terra: give every action the user never bound
- * its new default shortcut, unless that key is already used for something.
+ * Settings saved by an older Terra: give actions the user never changed
+ * their new default shortcuts, unless that key is already used for
+ * something. An action still on its one old default key gets the extra
+ * ones; an action with no key gets its defaults only when the settings are
+ * older than version 2 (after that, empty means the user cleared it).
  */
-function addNewDefaultBindings() {
-  const used = new Set([
-    ...Object.values(settings.bindings),
+function addNewDefaultBindings(savedVersion: number) {
+  const used = new Set<string>([
+    ...Object.values(settings.bindings).flat(),
     ...settings.customBindings.map((custom) => custom.binding),
   ]);
   for (const action of ACTIONS) {
-    if (settings.bindings[action.id] || !action.binding) continue;
-    if (used.has(action.binding)) continue;
-    settings.bindings[action.id] = action.binding;
-    used.add(action.binding);
+    const own = settings.bindings[action.id];
+    const untouched =
+      own.length === 0
+        ? savedVersion < 2
+        : own.length === 1 && own[0] === action.keys[0];
+    if (!untouched) continue;
+    for (const key of action.keys) {
+      if (own.includes(key) || used.has(key)) continue;
+      own.push(key);
+      used.add(key);
+    }
   }
   settings.bindingsVersion = BINDINGS_VERSION;
 }
@@ -504,17 +515,38 @@ function applyTheme() {
   }
 }
 
-/** Known actions only, short strings only, and one action per binding. */
+/**
+ * Known actions only, short strings only (several per action), and one
+ * action per key. An action missing from the saved settings (an old
+ * version, a new action) gets its default keys, minus keys taken already.
+ * Old settings held one string per action.
+ */
 function sanitizeBindings(value: unknown): Bindings {
-  const result = defaultBindings();
-  if (!value || typeof value !== 'object') return result;
+  const saved =
+    value && typeof value === 'object'
+      ? (value as Record<string, unknown>)
+      : {};
+  const result = {} as Bindings;
   const used = new Set<string>();
+  const missing: (typeof ACTIONS)[number][] = [];
   for (const action of ACTIONS) {
-    const binding = (value as Record<string, unknown>)[action.id];
-    if (typeof binding !== 'string') continue;
-    const clean = binding.length <= 40 && !used.has(binding) ? binding : '';
-    result[action.id] = clean;
-    if (clean) used.add(clean);
+    const raw = saved[action.id];
+    if (raw === undefined) {
+      missing.push(action);
+      continue;
+    }
+    const list = Array.isArray(raw) ? raw : [raw];
+    result[action.id] = [];
+    for (const key of list.slice(0, 8)) {
+      if (typeof key !== 'string' || !key || key.length > 40) continue;
+      if (used.has(key)) continue;
+      used.add(key);
+      result[action.id].push(key);
+    }
+  }
+  for (const action of missing) {
+    result[action.id] = action.keys.filter((key) => !used.has(key));
+    for (const key of result[action.id]) used.add(key);
   }
   return result;
 }
@@ -1895,6 +1927,13 @@ function cycleTab(step: number) {
   activateTab(list[(index + step + list.length) % list.length].id);
 }
 
+/** Ctrl+1..8: that tab of the open space; -1 is the last one. */
+function goToTab(index: number) {
+  const list = spaceTabs();
+  const tab = index < 0 ? list[list.length - 1] : list[index];
+  if (tab) activateTab(tab.id);
+}
+
 function newTab() {
   const tab = createTab(settings.homePage || null);
   // A loading website can grab keyboard focus; keep it in the address bar.
@@ -2206,7 +2245,7 @@ function wireTab(tab: Tab) {
       isBookmarked: isBookmarked(url),
       isPrivate: tab.isPrivate,
       shortcut: (action) =>
-        settings.showShortcuts ? settings.bindings[action] : '',
+        settings.showShortcuts ? shownKey(settings.bindings[action]) : '',
     });
   });
 
@@ -2740,6 +2779,22 @@ function applySiteZoom(tab: Tab, url: string) {
 
 // ---------------------------------------------------------------- page actions
 
+/** What was last searched for, so F3 / Ctrl+G can go to the next match. */
+let lastFindText = '';
+
+function findAgain(forward: boolean) {
+  const tab = activeTab();
+  const contents = activeContents();
+  if (!lastFindText || !tab || tab.isNewTab || !contents || settingsOpen) {
+    return openFind();
+  }
+  // Like Chrome, the find bar has the focus (a focused page moves its own
+  // selection and the matches skip around).
+  uiContents()?.focus();
+  // Electron's findNext is true for a new search, false for the next match.
+  contents.findInPage(lastFindText, { forward, findNext: false });
+}
+
 function openFind() {
   const tab = activeTab();
   if (!tab || tab.isNewTab || settingsOpen || !pageOf(tab)) return;
@@ -2932,6 +2987,21 @@ function runAction(action: ActionId) {
       return;
     case 'reopenTab':
       return reopenClosedTab();
+    case 'goTab1':
+    case 'goTab2':
+    case 'goTab3':
+    case 'goTab4':
+    case 'goTab5':
+    case 'goTab6':
+    case 'goTab7':
+    case 'goTab8':
+      return goToTab(Number(action.slice('goTab'.length)) - 1);
+    case 'goLastTab':
+      return goToTab(-1);
+    case 'findNext':
+      return findAgain(true);
+    case 'findPrevious':
+      return findAgain(false);
     case 'nextTab':
       return cycleTab(1);
     case 'previousTab':
@@ -2968,7 +3038,7 @@ function runAction(action: ActionId) {
 /** What a key combo or mouse button does, if anything. */
 function actionFor(binding: string): (() => void) | null {
   if (!binding) return null;
-  const action = ACTIONS.find((a) => settings.bindings[a.id] === binding);
+  const action = ACTIONS.find((a) => settings.bindings[a.id].includes(binding));
   if (action) return () => runAction(action.id);
   const custom = settings.customBindings.find((c) => c.binding === binding);
   const url = custom ? toUrl(custom.url, false) : null;
@@ -3068,7 +3138,7 @@ function handleReloadHold(input: Input): 'reload' | 'quiet' | null {
     shift: input.shift,
     meta: input.meta,
   });
-  if (!combo || settings.bindings.reload !== combo) return null;
+  if (!combo || !settings.bindings.reload.includes(combo)) return null;
   if (input.isAutoRepeat) {
     const hold = reloadHold;
     if (!hold || hold.key !== input.key) return 'quiet';
@@ -4517,14 +4587,16 @@ function setUpIpc() {
       sendToUi('terra:find-result', { active: 0, total: 0 });
       return;
     }
+    lastFindText = text;
     contents.findInPage(text, {
       forward: forward !== false,
       findNext: newSearch === true,
     });
   });
-  on('terra:find-stop', () =>
-    activeContents()?.stopFindInPage('keepSelection'),
-  );
+  on('terra:find-stop', () => {
+    lastFindText = '';
+    activeContents()?.stopFindInPage('keepSelection');
+  });
 
   // Address bar suggestions.
   const suggestContext = () => ({
