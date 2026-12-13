@@ -104,6 +104,14 @@ export async function initExtensions(extensionHooks: ExtensionHooks) {
   loadSaved();
   ses = session.defaultSession;
   ElectronChromeExtensions.handleCRXProtocol(ses);
+  // Before the library, whose own preload script freezes `chrome`.
+  for (const type of ['frame', 'service-worker'] as const) {
+    ses.registerPreloadScript({
+      id: `terra-extension-${type}`,
+      type,
+      filePath: path.join(__dirname, 'extension-preload.cjs'),
+    });
+  }
   extensions = new ElectronChromeExtensions({
     session: ses,
     createTab: async (details) => {
@@ -133,6 +141,7 @@ export async function initExtensions(extensionHooks: ExtensionHooks) {
   });
   ses.extensions.on('extension-unloaded', changed);
   provideCommands();
+  provideIdentity();
   await installChromeWebStore({
     session: ses,
     beforeInstall: async ({ localizedName, manifest, frame }) => {
@@ -300,7 +309,11 @@ interface Internals {
     sendEvent: (id: string, event: string, ...args: unknown[]) => void;
     handle: (
       name: string,
-      callback: (event: { extension: Electron.Extension }) => unknown,
+      callback: (
+        event: { extension: Electron.Extension },
+        ...args: unknown[]
+      ) => unknown,
+      options?: { permission?: string },
     ) => void;
     getHandler: (name: string) => {
       callback: (event: unknown, ...args: unknown[]) => unknown;
@@ -323,6 +336,65 @@ function provideCommands() {
       shortcut: c.shortcut,
     })),
   );
+}
+
+/**
+ * chrome.identity.launchWebAuthFlow (the rest of chrome.identity is in
+ * extension-preload.ts): an extension's "Sign in with ...". The sign-in page
+ * opens in a normal tab, so its address is in plain sight, and closes when
+ * the site sends the answer to the extension's own redirect address.
+ */
+function provideIdentity() {
+  internals()?.router.handle(
+    'identity.launchWebAuthFlow',
+    ({ extension }, details) => webAuthFlow(extension.id, details),
+    { permission: 'identity' },
+  );
+}
+
+function webAuthFlow(
+  id: string,
+  details: unknown,
+): Promise<{ url?: string; error?: string }> {
+  const { url, interactive } = (details ?? {}) as {
+    url?: unknown;
+    interactive?: unknown;
+  };
+  if (!isText(url, 16_384) || !/^https?:\/\//i.test(url)) {
+    return Promise.resolve({
+      error: 'Authorization page could not be loaded.',
+    });
+  }
+  if (interactive !== true) {
+    return Promise.resolve({ error: 'User interaction required.' });
+  }
+  const contents = hooks?.createTab(url, true)?.[0];
+  if (!contents) {
+    return Promise.resolve({
+      error: 'Authorization page could not be loaded.',
+    });
+  }
+  return new Promise((resolve) => {
+    const prefix = `https://${id}.chromiumapp.org/`;
+    const check = (event: {
+      url: string;
+      isMainFrame: boolean;
+      preventDefault: () => void;
+    }) => {
+      if (!event.isMainFrame || !event.url.startsWith(prefix)) return;
+      event.preventDefault();
+      resolve({ url: event.url });
+      setImmediate(() => {
+        if (!contents.isDestroyed()) hooks?.removeTab(contents);
+      });
+    };
+    contents.on('will-redirect', check);
+    contents.on('will-navigate', check);
+    // The tab was closed instead.
+    contents.once('destroyed', () =>
+      resolve({ error: 'The user did not approve access.' }),
+    );
+  });
 }
 
 /** Which key runs which command of which extension. */

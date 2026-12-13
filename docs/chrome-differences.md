@@ -209,6 +209,13 @@ worth a test with a real extension.
       inside extensions), `nativeMessaging` (password managers talking to
       their desktop app), `downloads`, `history`, `bookmarks`, `sessions`,
       `tabGroups`, `debugger`, `offscreen`, `omnibox`. **L**, one at a time
+      Partly done: `chrome.identity` is supplied by Terra
+      (`extension-preload.ts`): `getRedirectURL` and `launchWebAuthFlow`
+      (opens the sign-in in a tab) work; `getAuthToken` always answers "not
+      signed in". `browser` is now the same object as `chrome`: Chromium has
+      its own `browser`, which the library doesn't complete, so extensions
+      using it missed most APIs. Phantom crashed on both and showed an empty
+      popup; tested that it starts and opens its set-up page.
 - [x] **4.2 Extension keyboard shortcuts don't work** (`chrome.commands`).
       **M**
       Done: chrome.commands works. Each extension's manifest "commands" are read; a key no Terra action uses runs the extension's onCommand (with the active tab), and "\_execute_action" opens its button's popup. chrome.commands.getAll now returns the keys (the library left them empty). Settings, Extensions shows each extension's keys read-only. Tested with a folder extension (key pressed, event reached its service worker, popup opened). Reaches into the library's private ctx (router and store), so a library update needs a recheck.
@@ -216,12 +223,10 @@ worth a test with a real extension.
       `tabs.move`, `tabs.duplicate`, `tabs.discard`,
       `contextMenus.update`, `action.enable` / `disable`, notification
       buttons. **M**
-      Blocked: the library's page-side API (its preload) has no
-      `tabs.duplicate`, `tabs.move`, `tabs.captureVisibleTab` or
-      `tabs.discard` at all, and `contextMenus.update`, `action.enable` and
-      `action.disable` are fixed as no-ops there, so Terra's main process
-      has nothing to answer. Supplying them means patching or replacing
-      the library's preload (not done: no patching of node_modules).
+      Not done: the library's page-side API (its preload) lacks these or
+      has them as no-ops. Terra's own `extension-preload.ts` now runs before
+      it and could supply the missing `tabs.*` ones without patching
+      node_modules.
       `commands.onCommand` was the one that could be supplied (see 4.2).
 - [ ] **4.4 Managing them.** Code. Settings can only remove an extension.
       Chrome can also turn one off, open its options, allow it in

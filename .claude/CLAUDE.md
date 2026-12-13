@@ -18,7 +18,9 @@ Terra is a desktop web browser built with Electron + TypeScript + Vite (Electron
   `adblock.ts`, `updater.ts`, `suggest.ts`, `context-menu.ts`,
   `devices.ts` (which keyboards and other HID devices a site may use),
   `extensions.ts` (Chrome extensions from the Web Store, with
-  `ui-extensions.ts` for their toolbar buttons and Settings list)
+  `ui-extensions.ts` for their toolbar buttons and Settings list, and
+  `extension-preload.ts`, which runs inside extensions and supplies the
+  `chrome.*` APIs Electron and the library lack)
 - `src/from-nya.ts`: Terra used to be called Nya; on the first start it
   copies Nya's data over and removes the old Nya app
 
