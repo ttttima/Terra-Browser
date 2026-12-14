@@ -3598,10 +3598,38 @@ function ask(
     answerNotice(old.id, NO_ANSWER);
   }
   return new Promise((resolve) => {
-    notices.push({ ...notice, id: nextNoticeId++, keepOnNavigate, resolve });
-    sendNotice();
-    layout();
+    changeNotices(() =>
+      notices.push({ ...notice, id: nextNoticeId++, keepOnNavigate, resolve }),
+    );
   });
+}
+
+/**
+ * Changes the waiting questions. When the bar appears or goes away, the web
+ * page moves along with it, on the same curve (#notice-bar in index.css).
+ */
+function changeNotices(change: () => void) {
+  const from = window && (liveBounds ?? pageBounds(window));
+  change();
+  sendNotice();
+  if (!window || !from) return;
+  const to = pageBounds(window);
+  const tab = activeTab();
+  if (
+    from.y === to.y ||
+    !tab ||
+    !pageShouldShow(tab) ||
+    sidebarSliding ||
+    htmlFullScreen ||
+    systemPreferences.getAnimationSettings().prefersReducedMotion
+  ) {
+    layout();
+    return;
+  }
+  // Only moved, not resized at every step (which lays the page out again):
+  // it keeps the taller size, reaching past the window, until it's there.
+  const height = Math.max(from.height, to.height);
+  slidePageLive({ ...from, height }, { ...to, height });
 }
 
 function visibleNotice(): PendingNotice | null {
@@ -3630,10 +3658,10 @@ function sendNotice() {
 function answerNotice(id: number, response: NoticeResponse) {
   const index = notices.findIndex((n) => n.id === id);
   if (index === -1) return;
-  const [notice] = notices.splice(index, 1);
-  notice.resolve(response);
-  sendNotice();
-  layout();
+  changeNotices(() => {
+    const [notice] = notices.splice(index, 1);
+    notice.resolve(response);
+  });
 }
 
 /** Changes a question that's still waiting (a device was plugged in). */

@@ -9,6 +9,7 @@ import './ui-google';
 import './ui-extensions';
 import { renderSpaces } from './ui-spaces';
 import { icon } from './ui-common';
+import { arrive, bump, crossfade, selectionSlider, tokenMs } from './ui-motion';
 import { setHintedTitle } from './ui-shortcut-hints';
 import {
   attachSuggestions,
@@ -442,6 +443,7 @@ function renderTabIcon(icon: HTMLElement, tab: TabInfo) {
       ? 'private'
       : (tab.favicon ?? `letter:${tab.title}`);
   if (icon.dataset.key === key) return;
+  const wasLoading = icon.dataset.key === 'loading';
   icon.dataset.key = key;
   icon.replaceChildren();
   icon.classList.remove('spinner', 'letter', 'private');
@@ -464,6 +466,8 @@ function renderTabIcon(icon: HTMLElement, tab: TabInfo) {
     icon.classList.add('letter');
     icon.textContent = (tab.title.trim()[0] ?? '•').toUpperCase();
   }
+  // The site's icon takes the spinner's place.
+  if (wasLoading) arrive(icon);
 }
 
 // Trash button next to Bookmarks: closes the open space's sleeping tabs.
@@ -471,6 +475,8 @@ const closeAsleep = $<HTMLButtonElement>('#close-asleep-tabs');
 closeAsleep.addEventListener('click', () =>
   window.terra.send('terra:close-asleep-tabs'),
 );
+
+const slideTabPill = selectionSlider();
 
 function renderTabs(state: TabsState) {
   setSidebarCollapsed(state.sidebarCollapsed);
@@ -496,6 +502,11 @@ function renderTabs(state: TabsState) {
     $('#toggle-sidebar'),
     state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
     'toggleSidebar',
+  );
+
+  const movePill = slideTabPill(
+    state.settingsOpen ? null : tabElements.get(activeTabId ?? -1),
+    tabElements.get(state.activeTabId ?? -1),
   );
 
   const ids = new Set(state.tabs.map((tab) => tab.id));
@@ -589,6 +600,7 @@ function renderTabs(state: TabsState) {
   tabElements
     .get(state.activeTabId ?? -1)
     ?.scrollIntoView({ block: 'nearest' });
+  movePill();
 }
 
 // ---- sidebar slide
@@ -597,13 +609,8 @@ const pageShot = $<HTMLDivElement>('#page-shot');
 const pageShotImage = pageShot.querySelector('img')!;
 let slideTimer = 0;
 
-/** The one UI duration (--duration in index.css), in ms. */
-function uiDuration() {
-  const value = getComputedStyle(document.documentElement)
-    .getPropertyValue('--duration')
-    .trim();
-  return value.endsWith('ms') ? parseFloat(value) : parseFloat(value) * 1000;
-}
+/** The basic UI duration (--duration in index.css), in ms. */
+const uiDuration = () => tokenMs('--duration');
 
 /**
  * Compact <-> normal: the width slides (.sidebar-narrow, see index.css) and
@@ -857,8 +864,20 @@ const SETTINGS_PAGES: PanelPage[] = [
 let currentPage: PanelPage = 'appearance';
 let lastSettingsPage: PanelPage = 'appearance';
 
+const slideCategoryPill = selectionSlider();
+
 function showPage(page: PanelPage) {
   cancelColorPanel();
+  // Another page slides in from where it is in the list: from below when
+  // it's further down, from above when it's further up.
+  const order = [...categories].map((b) => b.dataset.category);
+  const from = order.indexOf(currentPage);
+  const to = order.indexOf(page);
+  const moved = from !== to && !settingsPage.hidden;
+  const movePill = slideCategoryPill(
+    moved ? categories[from] : null,
+    categories[to],
+  );
   currentPage = page;
   if (SETTINGS_PAGES.includes(page)) lastSettingsPage = page;
   for (const button of categories) {
@@ -868,6 +887,13 @@ function showPage(page: PanelPage) {
   const active = [...categories].find((b) => b.dataset.category === page);
   $('#settings-title').textContent =
     active?.querySelector('.label')?.textContent ?? '';
+  movePill();
+  if (moved) {
+    const direction = to > from ? 1 : -1;
+    for (const panel of panels)
+      if (!panel.hidden) arrive(panel, 'y', direction);
+    arrive($('#settings-title'), 'y', direction);
+  }
   updatePanelButtons();
   if (page === 'history') void loadHistory();
   if (page === 'downloads') renderDownloads();
@@ -1067,8 +1093,10 @@ function applyAccent(hex: string) {
 }
 
 function chooseAccent(hex: string) {
-  applyAccent(hex);
-  window.browser.updateSettings({ accentColor: hex });
+  crossfade(() => {
+    applyAccent(hex);
+    window.browser.updateSettings({ accentColor: hex });
+  });
 }
 
 for (const preset of ACCENT_PRESETS) {
@@ -1251,9 +1279,12 @@ window.terra.on<string[] | null>('terra:page-colors', (colors) => {
 });
 
 liquidGlass.addEventListener('change', () => {
-  glassWanted = liquidGlass.checked;
-  applyGlass();
-  window.browser.updateSettings({ liquidGlass: glassWanted });
+  const wanted = liquidGlass.checked;
+  crossfade(() => {
+    glassWanted = wanted;
+    applyGlass();
+    window.browser.updateSettings({ liquidGlass: wanted });
+  });
 });
 const tintSwatches = $<HTMLDivElement>('#tint-swatches');
 const tintCustom = $<HTMLButtonElement>('#tint-custom');
@@ -1302,9 +1333,11 @@ function applyBackground() {
 }
 
 function chooseTint(value: string) {
-  colors.backgroundTint = value;
-  applyBackground();
-  window.browser.updateSettings({ backgroundTint: value });
+  crossfade(() => {
+    colors.backgroundTint = value;
+    applyBackground();
+    window.browser.updateSettings({ backgroundTint: value });
+  });
 }
 
 for (const option of [
@@ -1403,11 +1436,13 @@ const themeInputs = document.querySelectorAll<HTMLInputElement>(
 for (const input of themeInputs) {
   input.addEventListener('change', () => {
     if (!input.checked) return;
-    // Switch right away so it feels instant, then save.
-    document.documentElement.dataset.theme = input.value;
-    colors.theme = input.value as Theme;
-    applyBackground();
-    window.browser.updateSettings({ theme: input.value as Theme });
+    // Switch right away, then save.
+    crossfade(() => {
+      document.documentElement.dataset.theme = input.value;
+      colors.theme = input.value as Theme;
+      applyBackground();
+      window.browser.updateSettings({ theme: input.value as Theme });
+    });
   });
 }
 
@@ -1655,10 +1690,41 @@ function renderDownloads() {
     showUnseenDot();
   }
   if (downloads.length === 0) {
+    downloadRows.clear();
     downloadsList.replaceChildren(emptyState('No downloads yet'));
     return;
   }
-  downloadsList.replaceChildren(...downloads.map(downloadRow));
+  // Rows whose download only got further stay, so the bar glides along and
+  // the buttons don't change under the mouse. The rest is made new.
+  const rows = downloads.map((d) => {
+    const key = [d.id, d.state, d.exists, d.canResume, !!d.total].join();
+    const row = downloadRows.get(d.id);
+    if (row?.dataset.state !== key) {
+      const made = downloadRow(d);
+      made.dataset.id = d.id;
+      made.dataset.state = key;
+      return made;
+    }
+    row.querySelector('small')!.textContent = downloadStatus(d);
+    const fill = row.querySelector<HTMLElement>('.progress > span');
+    if (fill) fill.style.transform = downloadProgress(d);
+    return row;
+  });
+  downloadRows.clear();
+  for (const row of rows) downloadRows.set(row.dataset.id!, row);
+  const shown = downloadsList.children;
+  if (shown.length !== rows.length || rows.some((r, i) => r !== shown[i])) {
+    downloadsList.replaceChildren(...rows);
+  }
+}
+
+/** The rows on the Downloads page, by download. */
+const downloadRows = new Map<string, HTMLElement>();
+
+/** Where the progress bar's full-width fill is, for how much has arrived. */
+function downloadProgress(d: DownloadInfo) {
+  const done = d.total ? Math.min(1, d.received / d.total) : 1;
+  return `translateX(${(done - 1) * 100}%)`;
 }
 
 function downloadRow(d: DownloadInfo) {
@@ -1689,9 +1755,7 @@ function downloadRow(d: DownloadInfo) {
     bar.className = 'progress';
     bar.classList.toggle('unknown', !d.total);
     const fill = document.createElement('span');
-    fill.style.width = d.total
-      ? `${Math.min(100, (d.received / d.total) * 100)}%`
-      : '100%';
+    fill.style.transform = downloadProgress(d);
     bar.append(fill);
     text.append(bar);
   }
@@ -1790,14 +1854,7 @@ function flyToDownloads() {
   landing.finished
     .then(() => {
       across.remove();
-      downloadsTarget().animate(
-        [
-          { transform: 'scale(1)' },
-          { transform: 'scale(1.25)' },
-          { transform: 'scale(1)' },
-        ],
-        { duration: uiDuration() * 2, easing: 'ease-out' },
-      );
+      bump(downloadsTarget());
     })
     .catch(() => across.remove());
 }

@@ -53,8 +53,18 @@
   --fade: var(--space-4);
   --fade-spread: var(--space-3);
 
-  /* Motion */
+  /* Motion: see the "motion" section at the end and ui-motion.ts.
+     --duration is for colors, presses and things going away; the longer
+     --duration-enter is for things arriving or moving to a new place. */
   --duration: 150ms;
+  --duration-enter: 200ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* How far things slide in from, how small pop-outs start, and how far
+     buttons (and small icon buttons) go down when pressed. */
+  --shift: var(--space-2);
+  --pop: 0.97;
+  --press: 0.97;
+  --press-sm: 0.9;
   /* How long the reload key is held to turn auto-refresh on or off; the
      indicator fills up over it. Must equal HOLD_TO_REFRESH_MS. */
   --hold-duration: 2000ms;
@@ -287,7 +297,8 @@ button {
   transition:
     background var(--duration),
     color var(--duration),
-    border-color var(--duration);
+    border-color var(--duration),
+    scale var(--duration) var(--ease-out);
 }
 
 button:hover:not(:disabled) {
@@ -481,19 +492,41 @@ input::placeholder {
   border-radius: var(--radius);
   color: var(--tab-text);
   cursor: default;
-  transition: background var(--duration);
+  transition:
+    background var(--duration),
+    color var(--duration),
+    opacity var(--duration),
+    scale var(--duration) var(--ease-out);
 }
 
 .tab:hover {
   background: var(--hover);
 }
 
-/* Selected state: identical for tabs and settings categories. */
+/* Selected state: identical for tabs and settings categories. The pill is
+   its own layer behind the row, so it can slide from the last selected row
+   to this one (selectionSlider in ui-motion.ts). */
+.tab,
+.category {
+  position: relative;
+  isolation: isolate;
+}
+
 .tab.active,
 .category.active,
 .category.active:hover:not(:disabled) {
-  background: var(--accent-soft);
+  background: transparent;
   color: var(--text-strong);
+}
+
+.tab.active::before,
+.category.active::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent-soft);
 }
 
 .category.active .icon {
@@ -504,7 +537,7 @@ input::placeholder {
   opacity: 0.4;
 }
 
-.tab.drop-above::before,
+.tab.drop-above::after,
 .tab.drop-below::after {
   content: '';
   position: absolute;
@@ -515,8 +548,9 @@ input::placeholder {
   background: var(--accent);
 }
 
-.tab.drop-above::before {
+.tab.drop-above::after {
   top: -2px;
+  bottom: auto;
 }
 
 .tab.drop-below::after {
@@ -575,11 +609,13 @@ input::placeholder {
   min-width: var(--control-sm);
   border-radius: var(--radius-sm);
   color: var(--muted);
+  opacity: 0;
   visibility: hidden;
 }
 
 .tab:hover .tab-close,
 .tab.active .tab-close {
+  opacity: 1;
   visibility: visible;
 }
 
@@ -752,6 +788,12 @@ body.start-open #address {
   box-shadow: var(--shadow);
 }
 
+#start-search {
+  transition:
+    border-color var(--duration),
+    box-shadow var(--duration);
+}
+
 #start-search:focus {
   box-shadow:
     0 0 0 var(--space-1) var(--accent-soft),
@@ -905,7 +947,9 @@ body.sidebar-collapsed #settings .label {
   background: var(--chip);
   cursor: pointer;
   appearance: none;
-  transition: background var(--duration);
+  transition:
+    background var(--duration),
+    scale var(--duration) var(--ease-out);
 }
 
 .switch::after {
@@ -917,7 +961,7 @@ body.sidebar-collapsed #settings .label {
   height: var(--icon);
   border-radius: var(--radius-full);
   background: #fff;
-  transition: transform var(--duration);
+  transition: transform var(--duration-enter) var(--ease-out);
 }
 
 .switch:checked {
@@ -1062,7 +1106,9 @@ button.danger:hover:not(:disabled) {
   overflow: hidden;
   border: 2px solid var(--border);
   border-radius: var(--radius);
-  transition: border-color var(--duration);
+  transition:
+    border-color var(--duration),
+    scale var(--duration) var(--ease-out);
 }
 
 /* A tiny sidebar + toolbar drawn inside each preview. */
@@ -1154,15 +1200,30 @@ button.danger:hover:not(:disabled) {
   height: var(--control-sm);
   min-width: var(--control-sm);
   border-radius: var(--radius-full);
-  transition: transform var(--duration);
+  transition:
+    transform var(--duration) var(--ease-out),
+    scale var(--duration) var(--ease-out),
+    outline-color var(--duration),
+    outline-offset var(--duration) var(--ease-out);
 }
 
 .accent-swatch:hover:not(:disabled) {
   transform: scale(1.15);
 }
 
+/* The ring grows out of the swatch when it's picked. */
+.accent-swatch:not(:focus-visible) {
+  outline: 2px solid transparent;
+  outline-offset: 0;
+}
+
 .accent-swatch.selected {
   outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.accent-swatch.selected:not(:focus-visible) {
+  outline-color: var(--text);
   outline-offset: 2px;
 }
 
@@ -1535,11 +1596,17 @@ body.smooth-dividers .pop-group-end::after {
   height: var(--control);
   border-radius: var(--radius);
   background-size: var(--icon);
-  transition: background-color var(--duration);
+  transition:
+    background-color var(--duration),
+    scale var(--duration) var(--ease-out);
 }
 
 #extension-actions::part(action):hover {
   background-color: var(--hover);
+}
+
+#extension-actions::part(action):active {
+  scale: var(--press-sm);
 }
 
 #extension-actions::part(badge) {
@@ -1692,6 +1759,10 @@ body.smooth-dividers .nav-divider {
   transition: background var(--duration);
 }
 
+.list-row .list-text {
+  transition: opacity var(--duration);
+}
+
 .list-row + .list-row {
   border-top: 1px solid var(--divider);
 }
@@ -1763,11 +1834,13 @@ body.smooth-dividers .list-row + .list-row {
 
 /* History: the remove button shows on hover, like a tab's close button. */
 #history-list .list-action {
+  opacity: 0;
   visibility: hidden;
 }
 
 #history-list .list-row:hover .list-action,
 #history-list .list-row:focus-within .list-action {
+  opacity: 1;
   visibility: visible;
 }
 
@@ -1785,6 +1858,13 @@ body.smooth-dividers .list-row + .list-row {
   border-radius: var(--radius-full);
   background: var(--accent);
   transition: width var(--duration);
+}
+
+/* Filled by moving a full-width bar in (renderer.ts), over the 250 ms
+   between two updates, so it glides instead of stepping. */
+.download-row .progress > span {
+  width: 100%;
+  transition: transform 250ms linear;
 }
 
 /* Size unknown: a soft pulsing bar instead of a percentage. */
@@ -2358,6 +2438,7 @@ body.sidebar-collapsed .tab-split {
 
 #bookmarks-list .list-action,
 #passwords-list .list-action {
+  opacity: 0;
   visibility: hidden;
 }
 
@@ -2365,6 +2446,7 @@ body.sidebar-collapsed .tab-split {
 #bookmarks-list .list-row:focus-within .list-action,
 #passwords-list .list-row:hover .list-action,
 #passwords-list .list-row:focus-within .list-action {
+  opacity: 1;
   visibility: visible;
 }
 
@@ -2672,6 +2754,12 @@ body.start-open #refresh-chip {
 
 /* ============================================================ sleeping tabs */
 
+.tab-icon {
+  transition:
+    opacity var(--duration),
+    filter var(--duration);
+}
+
 /* Not loaded: a faded icon and quiet title until it's opened. */
 .tab.asleep .tab-icon {
   opacity: 0.5;
@@ -2707,7 +2795,9 @@ body.start-open #refresh-chip {
   height: var(--control);
   border-radius: var(--radius-full);
   background: var(--chip);
-  transition: background var(--duration);
+  transition:
+    background var(--duration),
+    scale var(--duration) var(--ease-out);
 }
 
 .split-handle:hover .split-grip,
@@ -2750,4 +2840,336 @@ body:not(.platform-win32) #windows-sign-in-row {
 .list-row.off .tab-icon,
 .list-row.off .letter-badge {
   opacity: 0.5;
+}
+
+/* ============================================================ motion */
+
+/* Every click, opening and closing moves a little, on two durations and
+   one curve (tokens at the top). Rules:
+   - only transform (translate, scale) and opacity move, so nothing is laid
+     out again while it does. The exception is a settings row that folds
+     open, which has to push the rows under it down;
+   - transitions, not keyframes: clicking again mid-way turns around from
+     where things are;
+   - things leave the way they came, a bit faster, and can't be clicked
+     while they do;
+   - what's typed or read shows at once: suggestions and search results
+     never wait for an animation.
+   Lists, the selected pill and color changes are in ui-motion.ts. */
+
+/* ---- pressing */
+
+button:active:not(:disabled),
+.tab:active:not(:has(button:active, input:active)),
+.theme-option:active .theme-preview {
+  scale: var(--press);
+}
+
+.icon-button:active:not(:disabled),
+.tab button:active:not(:disabled),
+.permission-chip button:active:not(:disabled),
+.accent-swatch:active:not(:disabled),
+.light:active:not(:disabled),
+.switch:active:not(:disabled) {
+  scale: var(--press-sm);
+}
+
+/* Buttons that also fade in on hover. */
+.tab-close,
+#history-list .list-action,
+#bookmarks-list .list-action,
+#passwords-list .list-action {
+  transition:
+    background var(--duration),
+    color var(--duration),
+    opacity var(--duration),
+    visibility var(--duration),
+    scale var(--duration) var(--ease-out);
+}
+
+/* Sliders: the thumb answers the grab. */
+.slider::-webkit-slider-thumb,
+.color-hue::-webkit-slider-thumb,
+.color-thumb {
+  transition: scale var(--duration) var(--ease-out);
+}
+
+.slider:active:not(:disabled)::-webkit-slider-thumb,
+.color-hue:active::-webkit-slider-thumb,
+.color-area:active .color-thumb {
+  scale: 1.25;
+}
+
+.split-handle:hover .split-grip,
+body.split-dragging .split-grip {
+  scale: 1 1.25;
+}
+
+/* ---- small things appearing in the bars and on tabs */
+
+#zoom-chip,
+.refresh-chip,
+.address-engine,
+.tab-audio,
+.tab-capture,
+.tab-refresh,
+.tab-split,
+.pop-row .list-action,
+.password-value,
+.login-edit,
+.split-handle,
+#bookmarks-pop-button,
+#close-asleep-tabs,
+#open-downloads {
+  transition:
+    background var(--duration),
+    color var(--duration),
+    opacity var(--duration),
+    scale var(--duration) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* The "new download" dot pops onto the arrow. */
+#open-downloads::after,
+#open-settings::after {
+  transition: scale var(--duration-enter) var(--ease-out);
+
+  @starting-style {
+    scale: 0.5;
+  }
+}
+
+/* Where a dragged tab will land, and the ring for dropped files. */
+.tab.drop-above::after,
+.tab.drop-below::after,
+body.drop-target::after {
+  transition: opacity var(--duration);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* Find takes the address's place and gives it back. */
+.find-bar,
+.address-box {
+  transition:
+    opacity var(--duration) var(--ease-out),
+    translate var(--duration) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 calc(var(--shift) * -1);
+  }
+}
+
+/* ---- pop-outs: grow out of the button that opened them */
+
+.bookmarks-pop,
+.suggest-list,
+.color-panel {
+  transition:
+    opacity var(--duration-enter) var(--ease-out),
+    scale var(--duration-enter) var(--ease-out),
+    display var(--duration-enter) allow-discrete;
+
+  @starting-style {
+    opacity: 0;
+    scale: var(--pop);
+  }
+}
+
+/* Centered under their buttons, measured from the pop-out's corner. */
+#bookmarks-pop {
+  transform-origin: calc(var(--control-lg) + var(--space-3)) 0;
+}
+
+#spaces-pop {
+  transform-origin: var(--space-6) 0;
+}
+
+.suggest-list {
+  transform-origin: top;
+}
+
+.bookmarks-pop[hidden] {
+  opacity: 0;
+  scale: var(--pop);
+  transition-duration: var(--duration);
+  pointer-events: none;
+}
+
+/* The page under the suggestions dims instead of going dark at once. */
+#suggest-backdrop {
+  transition: filter var(--duration-enter) var(--ease-out);
+
+  @starting-style {
+    filter: brightness(1);
+  }
+}
+
+/* ---- pages: new tab, settings */
+
+.start-inner {
+  transition:
+    opacity var(--duration-enter) var(--ease-out),
+    translate var(--duration-enter) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--shift);
+  }
+}
+
+/* Settings and the browser fade into each other. */
+#settings,
+#sidebar,
+#toolbar {
+  transition:
+    opacity var(--duration-enter) var(--ease-out),
+    display var(--duration-enter) allow-discrete;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+#settings[hidden],
+body.settings-open #sidebar,
+body.settings-open #toolbar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---- the question bar slides out from under the toolbar
+
+   On the same curve and time as the web page, which main.ts moves along
+   with it (slidePageLive). Clipped, so it never shows over the toolbar. */
+#notice-bar {
+  clip-path: inset(0);
+  transition:
+    translate var(--duration) ease,
+    clip-path var(--duration) ease,
+    display var(--duration) allow-discrete;
+
+  @starting-style {
+    clip-path: inset(100% 0 0);
+    translate: 0 -100%;
+  }
+}
+
+#notice-bar[hidden] {
+  clip-path: inset(100% 0 0);
+  translate: 0 -100%;
+}
+
+/* ---- settings rows that fold open and closed */
+
+#clear-panel,
+.settings-card > .setting-row {
+  interpolate-size: allow-keywords;
+}
+
+#clear-panel,
+#glass-colors-row {
+  overflow: hidden;
+  transition:
+    height var(--duration-enter) var(--ease-out),
+    min-height var(--duration-enter) var(--ease-out),
+    padding var(--duration-enter) var(--ease-out),
+    opacity var(--duration-enter) var(--ease-out),
+    display var(--duration-enter) allow-discrete;
+}
+
+#clear-panel {
+  height: auto;
+}
+
+#clear-panel[hidden],
+#glass-colors-row[hidden] {
+  height: 0;
+  min-height: 0;
+  padding-block: 0;
+  opacity: 0;
+}
+
+@starting-style {
+  #clear-panel:not([hidden]),
+  #glass-colors-row:not([hidden]) {
+    height: 0;
+    min-height: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+}
+
+.setting-row {
+  transition: opacity var(--duration);
+}
+
+/* ---- lists (ui-motion.ts) */
+
+.moving-list:not(.bookmarks-pop),
+.moving-list .pop-list,
+.moving-list .list-card,
+.moving-list .list-row,
+.moving-list .binding-row {
+  position: relative;
+}
+
+/* A row that was removed: out of the list at once, so the others close the
+   gap while it fades. */
+.moving-list .leaving {
+  position: absolute;
+  margin: 0;
+}
+
+.leaving {
+  pointer-events: none;
+}
+
+/* Put back only to fade out: it doesn't open again first. */
+.color-panel.leaving {
+  transition: none;
+}
+
+/* ---- colors: the whole window crossfades (crossfade in ui-motion.ts) */
+
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--duration-enter);
+}
+
+/* ---- reduced motion: things still fade, but nothing moves */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --shift: 0px;
+    --pop: 1;
+    --press: 1;
+    --press-sm: 1;
+  }
+
+  .accent-swatch:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .slider:active:not(:disabled)::-webkit-slider-thumb,
+  .color-hue:active::-webkit-slider-thumb,
+  .color-area:active .color-thumb,
+  .split-handle:hover .split-grip,
+  body.split-dragging .split-grip {
+    scale: none;
+  }
+
+  .switch::after,
+  #notice-bar,
+  #clear-panel,
+  #glass-colors-row {
+    transition: none;
+  }
 }

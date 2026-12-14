@@ -2,6 +2,7 @@
 // the question bar under the toolbar, and dropping files or links on Terra.
 import type { BrowserState, FindResult, Notice, Suggestion } from './shared';
 import { $, icon, terra, type IconName } from './ui-common';
+import { arrive, bump, tokenMs } from './ui-motion';
 import { setHintedTitle } from './ui-shortcut-hints';
 
 // ---------------------------------------------------------------- suggestions
@@ -300,7 +301,16 @@ const siteButton = $<HTMLButtonElement>('#site-button');
 const bookmarkButton = $<HTMLButtonElement>('#bookmark-button');
 const zoomChip = $<HTMLButtonElement>('#zoom-chip');
 
+/** The page last shown, to notice when it gets bookmarked. */
+let lastPage = { url: '', bookmarked: false };
+
 window.browser.onStateChanged((state: BrowserState) => {
+  // Only for the page being looked at, not when switching to one that was
+  // bookmarked before.
+  if (state.url === lastPage.url && state.bookmarked && !lastPage.bookmarked) {
+    bump(bookmarkButton.querySelector('.icon')!);
+  }
+  lastPage = { url: state.url, bookmarked: state.bookmarked };
   siteButton.dataset.security = state.security;
   siteButton.dataset.private = String(state.isPrivate);
   siteButton.title = state.isPrivate
@@ -334,13 +344,26 @@ zoomChip.addEventListener('click', () => terra.send('terra:zoom-reset'));
 const noticeBar = $<HTMLDivElement>('#notice-bar');
 const noticeText = $<HTMLSpanElement>('#notice-text');
 const noticeControls = $<HTMLDivElement>('#notice-controls');
+let noticeId: number | null = null;
 
 terra.on<Notice | null>('terra:notice', (notice) => {
+  // The next question of a few: only its words change.
+  const next = !!notice && !noticeBar.hidden && notice.id !== noticeId;
+  noticeId = notice?.id ?? null;
   noticeBar.hidden = !notice;
+  // Answered: it can't be answered again while it slides away.
+  noticeBar.inert = !notice;
   document.body.classList.toggle('notice-open', !!notice);
   if (!notice) {
-    noticeControls.replaceChildren();
+    // Emptied once it's out of sight (it may hold a typed password).
+    setTimeout(() => {
+      if (noticeBar.hidden) noticeControls.replaceChildren();
+    }, tokenMs('--duration'));
     return;
+  }
+  if (next) {
+    arrive(noticeText);
+    arrive(noticeControls);
   }
   noticeText.textContent = notice.text;
   noticeText.title = notice.text;

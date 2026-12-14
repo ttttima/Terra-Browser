@@ -170,7 +170,11 @@ $('#add-engine').addEventListener('click', () => {
 
 window.browser.onSettingsChanged((settings: Settings) => {
   // Not while one of its boxes is being typed in.
-  if (enginesList.contains(document.activeElement)) return;
+  // (A clicked Remove button has the focus too, but its row must go.)
+  const focused = document.activeElement;
+  if (focused instanceof HTMLInputElement && enginesList.contains(focused)) {
+    return;
+  }
   engines = settings.customEngines;
   renderEngines();
 });

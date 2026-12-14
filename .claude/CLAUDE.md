@@ -8,7 +8,8 @@ Terra is a desktop web browser built with Electron + TypeScript + Vite (Electron
 - `src/shared.ts`: types and constants used by all three
 - `src/ui-*.ts`: UI modules (toolbar: suggestions, find, questions bar;
   bookmarks pop-out with folders; auto-compact sidebar; backdrop: the
-  window's soft gradients drawn dithered on the GPU;
+  window's soft gradients drawn dithered on the GPU; motion: sliding lists,
+  the selected pill and color crossfades;
   pages: privacy, bookmarks, passwords)
 - `src/tab-preload.ts`: runs in every website (dark mode forcer from
   `dark-mode.ts`, password helper with the fill glitter from
@@ -119,9 +120,28 @@ exactly 8px above and below them.
   `--border`, so the "Section dividers" setting can hide them. Hidden lines
   stay 1px wide and transparent so nothing shifts. New dividers must also
   get a rule in the "smooth dividers" section of `index.css`.
-- One transition duration, `--duration` (150ms), on color/background/border/
-  transform only. The window opening/closing animation is
-  not CSS UI motion: it lives in `src/window-animation.ts`.
+- Everything the user clicks, opens, closes, adds or removes moves a little.
+  New UI must too: see the "motion" section at the end of `index.css`.
+  - Two durations: `--duration` (150ms) for colors, presses and things going
+    away, `--duration-enter` (200ms) for things arriving or moving. One
+    curve, `--ease-out`.
+  - Only transform (`translate`, `scale`) and opacity move. Exceptions:
+    settings rows that fold open (height) and the sidebar slide.
+  - Buttons go down to `--press` when pressed, small icon buttons to
+    `--press-sm`. Things arrive from `--shift` (8px) away and leave the same
+    way; pop-outs grow from `--pop` out of the button that opened them.
+  - CSS transitions with `@starting-style`, not keyframes, so clicking again
+    mid-way turns around. Hiding with `[hidden]` fades out when `display` is
+    in the transition with `allow-discrete`.
+  - Nothing may wait for an animation: the real state is there at once, and
+    what is typed or read (suggestions, search results) isn't animated.
+  - With reduced motion things only fade: the tokens above are neutral then,
+    and `ui-motion.ts` checks it.
+- `src/ui-motion.ts` does what CSS can't: lists that slide when they redraw
+  (add a new list to "what moves" at its end), the selected pill sliding
+  between tabs or settings pages, and the crossfade of color changes.
+- The window opening/closing animation is not CSS UI motion: it lives in
+  `src/window-animation.ts`.
 - Liquid glass (`body.glass`, Appearance) only changes the background: the
   window's own background becomes frosted glass with soft light
   (`--glass*` tokens), drawn with plain gradients. Its three colors
@@ -142,9 +162,10 @@ exactly 8px above and below them.
   which computes them in float and dithers before rounding to 8 bits; the
   CSS versions stay only as the fallback without WebGL. Don't add noise
   overlays on top: they can't remove banding, only add grain.
-- The one size animation is the sidebar sliding between compact and normal
-  (`--sidebar-open` in `index.css`, `toggleSidebar` in `main.ts`). It also
-  uses `--duration`; the web page is swapped for a picture while it slides.
+- The sidebar slides between compact and normal
+  (`--sidebar-open` in `index.css`, `toggleSidebar` in `main.ts`) in
+  `--duration`; the web page is swapped for a picture while it slides. The
+  question bar moves the real page along (`changeNotices` in `main.ts`).
 
 ### 8. Sync with main.ts
 
