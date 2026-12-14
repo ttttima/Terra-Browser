@@ -1,11 +1,11 @@
 // Runs inside every website tab before the site's own scripts, in an
 // isolated world: the site cannot see or call anything here. It hosts the
 // built-in dark mode forcer (here so it can decide before the first paint
-// and the page never flashes), the mouse side buttons and the password
-// helper.
+// and the page never flashes), the mouse buttons and the password helper.
 import { contextBridge, ipcRenderer } from 'electron';
 import { initDarkMode, setForceDark } from './dark-mode';
 import { glitter } from './glitter';
+import { MIDDLE_BUTTON } from './shared';
 
 // ---- Google sign-in (see SIGN_IN_URLS in main.ts). Google refuses to sign
 // in browsers it takes for an embedded one: there window.chrome is empty
@@ -337,10 +337,46 @@ if (!inFrame) {
   window.addEventListener(
     'mouseup',
     (event) => {
+      if (!event.isTrusted) return; // made up by the page
       if (event.button !== 3 && event.button !== 4) return;
       event.preventDefault();
       event.stopPropagation();
       ipcRenderer.send('browser:mouse-button', event.button);
+    },
+    true,
+  );
+}
+
+// The middle button can be bound too. It runs when pressed down, which also
+// keeps Chromium's scroll mode from starting. On a link it still opens the
+// link in a new tab. Only asks Terra whether it's bound at the press itself,
+// so pages load no slower and a changed binding works at once.
+/** This press ran an action: the page doesn't get the rest of the click. */
+let middleTaken = false;
+window.addEventListener(
+  'mousedown',
+  (event) => {
+    if (event.button !== MIDDLE_BUTTON || !event.isTrusted) return;
+    const onLink = event
+      .composedPath()
+      .some(
+        (node) => node instanceof Element && node.matches('a, area, [href]'),
+      );
+    middleTaken =
+      !onLink && ipcRenderer.sendSync('browser:middle-press') === true;
+    if (!middleTaken) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  },
+  true,
+);
+for (const type of ['mouseup', 'auxclick'] as const) {
+  window.addEventListener(
+    type,
+    (event) => {
+      if (event.button !== MIDDLE_BUTTON || !middleTaken) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
     },
     true,
   );

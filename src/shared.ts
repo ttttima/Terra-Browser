@@ -237,8 +237,12 @@ export function defaultBindings(): Bindings {
   ) as Bindings;
 }
 
-/** Mouse side buttons, by DOM button number (3 = back, 4 = forward). */
+/** The DOM number of the middle button (pressing the wheel). */
+export const MIDDLE_BUTTON = 1;
+
+/** Bindable mouse buttons, by DOM number (3 = back, 4 = forward). */
 export const MOUSE_BUTTONS: Record<number, string> = {
+  [MIDDLE_BUTTON]: 'Mouse3',
   3: 'Mouse4',
   4: 'Mouse5',
 };
@@ -283,6 +287,7 @@ export function shownKey(keys: readonly string[] | undefined) {
 /** How a binding is shown in settings. */
 export function bindingLabel(binding: string) {
   if (!binding) return 'Not set';
+  if (binding === 'Mouse3') return 'Middle click';
   if (binding === 'Mouse4') return 'Mouse back';
   if (binding === 'Mouse5') return 'Mouse forward';
   return binding

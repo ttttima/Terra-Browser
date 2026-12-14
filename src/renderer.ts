@@ -23,6 +23,7 @@ import {
   TINT_AMOUNT,
   activeTint,
   mixHex,
+  MIDDLE_BUTTON,
   MOUSE_BUTTONS,
   bindingLabel,
   defaultBindings,
@@ -1983,7 +1984,7 @@ function bindingControls(target: string, keys: string[], name: string) {
   } else {
     add.innerHTML = icon('plus');
   }
-  add.title = 'Click, then press a key or mouse side button';
+  add.title = 'Click, then press a key or mouse button';
   add.ariaLabel = `Add a shortcut for ${name}`;
   add.addEventListener('click', () => {
     recording = target;
@@ -2079,7 +2080,7 @@ $('#add-custom').addEventListener('click', () => {
     ?.focus();
 });
 
-// Record the next key press (Escape cancels) or mouse side button.
+// Record the next key press (Escape cancels) or mouse button.
 window.addEventListener(
   'keydown',
   (event) => {
@@ -2102,9 +2103,47 @@ window.addEventListener(
   true,
 );
 
+// The middle button counts when pressed down, like in pages (tab-preload.ts).
+// Over a tab or bookmark it keeps closing or opening it.
+const MIDDLE = MOUSE_BUTTONS[MIDDLE_BUTTON];
+/** This press was used here: the rest of the click does nothing. */
+let middleTaken = false;
+window.addEventListener(
+  'mousedown',
+  (event) => {
+    if (event.button !== MIDDLE_BUTTON) return;
+    const action = recording;
+    const bound =
+      Object.values(currentBindings).some((keys) => keys.includes(MIDDLE)) ||
+      customBindings.some((c) => c.binding === MIDDLE);
+    middleTaken =
+      action !== null || (bound && !(event.target as Element).closest('.tab'));
+    if (!middleTaken) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (action !== null) {
+      stopRecording();
+      setBinding(action, MIDDLE);
+    } else {
+      window.browser.mouseButton(MIDDLE_BUTTON);
+    }
+  },
+  true,
+);
+window.addEventListener(
+  'auxclick',
+  (event) => {
+    if (event.button !== MIDDLE_BUTTON || !middleTaken) return;
+    event.preventDefault();
+    event.stopPropagation();
+  },
+  true,
+);
+
 window.addEventListener(
   'mouseup',
   (event) => {
+    if (event.button === MIDDLE_BUTTON) return; // handled when it went down
     const button = MOUSE_BUTTONS[event.button];
     if (!button) return;
     event.preventDefault();

@@ -155,6 +155,7 @@ import {
   type TabsState,
   ACTIONS,
   BINDINGS_VERSION,
+  MIDDLE_BUTTON,
   MOUSE_BUTTONS,
   defaultBindings,
   shownKey,
@@ -4798,7 +4799,18 @@ function setUpIpc() {
     'browser:toggle-sidebar',
     (event) => fromUi(event.sender) && toggleSidebar(),
   );
-  // Mouse side buttons, reported by the UI and by tab-preload.ts in pages.
+  // The middle button went down in a page (tab-preload.ts), which waits to
+  // hear whether an action is bound to it.
+  ipcMain.on('browser:middle-press', (event) => {
+    const action =
+      !recordingBinding && tabs.some((tab) => pageOf(tab) === event.sender)
+        ? actionFor(MOUSE_BUTTONS[MIDDLE_BUTTON])
+        : null;
+    event.returnValue = action !== null;
+    // After the answer: the action may close the page that waits for it.
+    if (action) setImmediate(action);
+  });
+  // Mouse buttons, reported by the UI and (side buttons) by pages.
   ipcMain.on('browser:mouse-button', (event, button: unknown) => {
     const fromTab = tabs.some((tab) => pageOf(tab) === event.sender);
     if (!fromUi(event.sender) && !fromTab) return;
